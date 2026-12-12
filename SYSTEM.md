@@ -14,8 +14,10 @@ This file describes what exists **now**. Planned work is in [BACKLOG.md](BACKLOG
 | Agents, brain, project memory | Implemented. The retry loop was exercised on real 26.4 with a scripted stand-in for the model. |
 | Datapacks | Generate, validate, load-test, behaviour-test, ZIP export, migrate. Run end to end on 26.4 and 1.21.4. |
 | CLI | `versions`, `ingest`, `status`, `validate`, `generate`, `datapack`, `memory`, `eula` |
-| REST API | `GET /versions`, `GET /versions/{edition}/{version}`, `POST /commands/validate` |
-| MCP server, web UI, PostgreSQL, Redis, Bedrock | **Not implemented.** |
+| REST API | All endpoints in the spec, plus command syntax, compare and evidence. Jobs with SSE progress. |
+| MCP server | 14 tools over stdio (official `mcp` SDK 2.x). Exercised once with a real stdio client. |
+| Web UI | React + TypeScript + Monaco: workspace, datapacks, knowledge, activity, projects. Exercised in a browser against 26.4 and 1.21.4. Not built: git history, past conversations, runtime log stream, file editing of packs. |
+| PostgreSQL, Redis, OpenTelemetry, Docker Compose, Bedrock | **Not implemented.** |
 
 Observed version differences that matter:
 - 26.4 requires `min_format`/`max_format` in `pack.mcmeta` (`pack_format` above 81 logs an error);
@@ -40,6 +42,7 @@ CLI / REST / brain
   -> label: verified | static_validation_only | partially_validated | rejected
 ```
 
+`core/service.py` is the one layer behind REST and MCP; it enforces sandbox permission and limits.
 Datapacks follow the same gates in `datapacks/validation/validate.py`. The label is computed
 from gate statuses; no caller or model can set it. `core/policies/commands.py` refuses
 server-control commands, both typed directly and inside datapack functions.

@@ -96,3 +96,13 @@ shape only and are reported as needing runtime validation.
 **Evidence:** `pytest` 155 passed, 4 skipped (the opt-in runtime tests, which passed 4/4 with
 the local backend earlier the same day).
 
+
+## 2026-12-12: Platform
+
+- Service layer, REST API with jobs and SSE, MCP server, web UI.
+- Real checks: `/tests/run` returned `verified` on 26.4; a stdio MCP client listed 14 tools and
+  got an explanation for `testfor`; in the browser the biome test returned `verified` on 26.4 and
+  a datapack load-tested as `partially_validated` on 1.21.4.
+- Fixed: results that had run without a behaviour test were labelled `static_validation_only`.
+- `pytest`: 167 passed, 4 skipped.
+- Not done: Docker backend (daemon not running), live model calls, push (token scope).

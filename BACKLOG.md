@@ -10,13 +10,13 @@ adapters, agents, brain and project memory; datapack generation, validation and 
 
 ## Next
 
-1. REST endpoints, job runner with SSE progress, MCP server, web UI (in progress).
-2. Run the Docker sandbox backend (needs Docker Desktop running and its terms accepted).
-3. Exercise a real LLM provider (needs a credential) and record results.
-4. Push to GitHub (the token needs the `workflow` scope for `.github/workflows/ci.yml`).
+1. Run the Docker sandbox backend (needs Docker Desktop running and its terms accepted).
+2. Exercise a real LLM provider (needs a credential) and record results.
+3. Push to GitHub (the token needs the `workflow` scope for `.github/workflows/ci.yml`).
 
 ## Later
 
+4. Web UI: git history, past conversations, live runtime log, editing pack files in place.
 5. Value sets for keyword arguments (`gamemode`, `heightmap`, `entity_anchor`, ...) and
    per-version `@n` availability, derived at runtime.
 6. Behaviour-test types for triggers, cleanup and repeated execution.
