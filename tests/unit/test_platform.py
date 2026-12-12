@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from apps.api import main as api
 from apps.mcp.server import create_server
 from core.jobs import JobManager
+from core.providers.base import ScriptedProvider
 from core.service import Forbidden, MineBrainService, ServiceError
 from tests.unit.test_runtime_harness import FakeProvider, FakeSession, START
 
@@ -131,3 +132,12 @@ def test_mcp_exposes_every_spec_tool_and_reports_refusals(svc):
     out = asyncio.run(server.call_tool("get_command_syntax", {"edition": "java", "version": "",
                                                              "command": "kill"}))
     assert "never" in str(out) or "assumed" in str(out)
+
+
+def test_generation_is_audited_on_disk_even_with_a_progress_listener(store):
+    provider = ScriptedProvider([{"clarification_needed": "where?", "summary": "s", "acceptance": []}])
+    svc = MineBrainService(store, provider_factory=lambda name, model: provider)
+    seen = []
+    svc.generate_command("java", "fixture-new", "place a block", audit=seen.append)
+    logged = "".join(f.read_text(encoding="utf-8") for f in (store.root / "audit").glob("*.jsonl"))
+    assert seen and '"stage": "finish"' in logged

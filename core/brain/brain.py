@@ -83,7 +83,13 @@ class Brain:
                  config: BrainConfig | None = None, audit: Callable[[dict[str, Any]], None] | None = None) -> None:
         self.store, self.provider, self.runtime = store, provider, runtime
         self.config = config or BrainConfig()
-        self._audit = audit or self._file_audit
+        self._listener = audit
+
+    def _audit(self, event: dict[str, Any]) -> None:
+        """Every event goes to the audit log on disk; a listener (job progress) is extra."""
+        self._file_audit(event)
+        if self._listener:
+            self._listener(event)
 
     def _file_audit(self, event: dict[str, Any]) -> None:
         d = self.store.root / "audit"
