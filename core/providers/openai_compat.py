@@ -23,7 +23,10 @@ def _post(url: str, body: dict[str, Any], headers: dict[str, str], timeout: floa
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed provider URLs
             return json.loads(resp.read())
     except urllib.error.HTTPError as e:
-        raise ProviderError(f"{url} returned HTTP {e.code}: {e.read()[:500]!r}") from None
+        detail = e.read()[:500].decode("utf-8", "replace")
+        for value in headers.values():  # never repeat a credential the server echoed back
+            detail = detail.replace(value.removeprefix("Bearer "), "[key]")
+        raise ProviderError(f"{url} returned HTTP {e.code}: {detail!r}") from None
     except urllib.error.URLError as e:
         raise ProviderError(f"cannot reach {url}: {e.reason}") from None
 

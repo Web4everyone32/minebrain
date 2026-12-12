@@ -141,3 +141,46 @@ def test_generation_is_audited_on_disk_even_with_a_progress_listener(store):
     svc.generate_command("java", "fixture-new", "place a block", audit=seen.append)
     logged = "".join(f.read_text(encoding="utf-8") for f in (store.root / "audit").glob("*.jsonl"))
     assert seen and '"stage": "finish"' in logged
+
+
+def test_user_api_key_reaches_the_provider_and_is_stored_nowhere(client, store, monkeypatch):
+    seen = {}
+
+    def factory(name, model, api_key=None):
+        seen["key"] = api_key
+        return ScriptedProvider([{"clarification_needed": "where?", "summary": "s", "acceptance": []}])
+
+    svc = MineBrainService(store, provider_factory=factory)
+    monkeypatch.setitem(api.app.dependency_overrides, api.service, lambda: svc)
+    body = {"edition": "java", "version": "fixture-new", "request": "place a block",
+            "provider": "openai", "model": "some-model"}
+    secret = "sk-test-not-a-real-key"
+    job_id = client.post("/commands/generate", json=body, headers={"X-Provider-Key": secret}).json()["job_id"]
+    for _ in range(200):
+        job = client.get(f"/jobs/{job_id}")
+        if job.json()["status"] in ("done", "error"):
+            break
+        time.sleep(0.02)
+    assert seen["key"] == secret and job.json()["status"] == "done"
+    assert secret not in job.text
+    assert all(secret not in f.read_text(encoding="utf-8", errors="replace")
+               for f in store.root.rglob("*") if f.is_file())
+
+    bad = client.post("/commands/generate", json=body, headers={"X-Provider-Key": "has space inside"})
+    assert bad.status_code == 400 and "has space" not in bad.text
+
+
+def test_provider_errors_do_not_repeat_the_key(monkeypatch):
+    import io
+    import urllib.error
+
+    from core.providers.base import ProviderError
+    from core.providers.openai_compat import OpenAIProvider
+
+    def refuse(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 401, "no", {}, io.BytesIO(b"bad key sk-test-abc123"))
+
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+    with pytest.raises(ProviderError) as e:
+        OpenAIProvider(model="m", api_key="sk-test-abc123").complete_json("s", "u", {})
+    assert "abc123" not in str(e.value) and "401" in str(e.value)

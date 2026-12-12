@@ -69,6 +69,10 @@ not isolation: only run commands and datapacks you trust.
 Needs a credential for the provider (for Claude: `ant auth login`, or `ANTHROPIC_API_KEY`).
 This path has only been tested with stand-in models.
 
+For ChatGPT or Gemini, set `OPENAI_API_KEY` or `GEMINI_API_KEY` before starting the server, or
+paste your key under **Settings** in the web UI (kept in that browser tab only). A ChatGPT or
+Gemini app subscription is not an API key. You also have to name the model.
+
 ```powershell
 .venv/Scripts/python -m apps.cli.main generate --edition java --version 26.4 --runtime "put a gold block at 0 -55 0"
 ```

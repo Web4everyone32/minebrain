@@ -114,3 +114,8 @@ Pushed to GitHub; the first CI run (test and web jobs) passed.
 - Fixed: unlayered button styles overrode utility classes, so the active tab looked like the others.
 - Added version prompt, plain-language verdicts, gate list, elapsed time, narrow-screen layout.
 - Checked in the browser against 26.4 and 1.21.4: inline error, biome test `verified`, compare, stored evidence, datapack build.
+
+## 2026-12-12: Provider keys in the UI
+
+- OpenAI, Gemini and Claude keys can be entered under Settings and are used per request, not stored.
+- Tested with fake keys and stand-in models only: no live OpenAI or Gemini call has been made.

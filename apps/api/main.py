@@ -16,10 +16,11 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Header, Query, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -270,12 +271,17 @@ def run_tests(req: ExecuteRequest, svc: MineBrainService = Depends(service)) -> 
 
 
 @app.post("/commands/generate", response_model=JobRef, status_code=202)
-def generate_commands(req: GenerateRequest, svc: MineBrainService = Depends(service)) -> JobRef:
+def generate_commands(req: GenerateRequest, svc: MineBrainService = Depends(service),
+                      x_provider_key: str | None = Header(default=None)) -> JobRef:
+    # A header, not a body field, so the key never appears in validation errors or job data.
+    key = (x_provider_key or "").strip() or None
+    if key and not re.fullmatch(r"[\x21-\x7e]{1,400}", key):
+        raise HTTPException(400, "the API key contains characters a key cannot have")
     if req.runtime:
         svc._runtime(True)
     return _start("generate", lambda emit: svc.generate_command(
         req.edition, req.version, req.request, provider=req.provider, model=req.model, project=req.project,
-        runtime=req.runtime, max_attempts=req.max_attempts, audit=emit))
+        runtime=req.runtime, max_attempts=req.max_attempts, audit=emit, api_key=key))
 
 
 # ---------------------------------------------------------------- datapacks

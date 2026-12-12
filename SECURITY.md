@@ -19,6 +19,7 @@ a vulnerability.
 | Docker sandbox: no network, dropped capabilities, resource limits, read-only jar (**never run yet**) | `harness/sandbox/server.py` |
 | API/MCP refuse the unisolated local sandbox unless the operator opts in; one sandbox at a time | `core/service.py` |
 | API: local Host header only, JSON-only writes, body cap, optional bearer token, bounded job queue | `apps/api/main.py` |
+| Keys typed in the web UI stay in the tab, travel in a header to the local server, and are not written to jobs, evidence or audit logs; echoed keys are redacted from provider errors | `apps/api/main.py`, `core/providers/` |
 | No download tool over MCP; API ingestion needs `allow_download` | `apps/mcp/server.py`, `apps/api/main.py` |
 | Model output parsed as data, rendered through the IR, acceptance criteria limited to fixed test types | `core/agents/` |
 | LLM call and token budgets, bounded retries, audit log of brain runs | `core/brain/brain.py` |

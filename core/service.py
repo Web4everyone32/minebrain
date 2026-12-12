@@ -8,7 +8,8 @@ Permissions:
   the unisolated local backend is used only if the operator started MineBrain
   with MINEBRAIN_ALLOW_LOCAL_SANDBOX=1. Clients cannot turn this on.
 - Downloading a server jar needs `allow_download=True` on that call.
-- Clients never choose provider URLs or credentials.
+- Clients never choose provider URLs. A caller may supply their own API key for one generation;
+  it is used for that run and never stored.
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ MAX_COMMANDS = 200
 MAX_CRITERIA = 10
 MAX_REQUEST_CHARS = 4000
 PROVIDERS = ("claude", "openai", "gemini", "ollama", "lmstudio")
+KEY_PROVIDERS = ("claude", "openai", "gemini")
 _EVIDENCE_ID = re.compile(r"[0-9a-f]{16}")
 _SANDBOX_SLOTS = threading.BoundedSemaphore(1)
 
@@ -343,12 +345,16 @@ class MineBrainService:
     def generate_command(self, edition: str, version: str, request: str, *, provider: str = "claude",
                          model: str | None = None, project: str | None = None, runtime: bool = False,
                          max_attempts: int = 3,
-                         audit: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
+                         audit: Callable[[dict[str, Any]], None] | None = None,
+                         api_key: str | None = None) -> dict[str, Any]:
         if not request.strip() or len(request) > MAX_REQUEST_CHARS:
             raise ServiceError(f"the request must be 1-{MAX_REQUEST_CHARS} characters")
         if provider not in PROVIDERS:
             raise ServiceError(f"provider is one of {', '.join(PROVIDERS)}")
-        llm = self._provider_factory(provider, model)
+        if api_key and provider not in KEY_PROVIDERS:
+            raise ServiceError(f"{provider} runs locally and takes no API key")
+        llm = (self._provider_factory(provider, model, api_key=api_key) if api_key
+               else self._provider_factory(provider, model))
         cfg = BrainConfig(max_attempts=max(1, min(max_attempts, 5)), budget=TokenBudget(max_calls=12))
         brain = Brain(self.store, llm, runtime=self._runtime(runtime), config=cfg, audit=audit)
         res = brain.run(request, edition=edition or None, version=version or None, project=project).to_json()

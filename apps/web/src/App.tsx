@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useState } from "react";
-import { api, runJob, type Job, type Result, type Target } from "./api";
+import { api, KEY_PROVIDERS, providerKey, runJob, saveProviderKey, type Job, type Result, type Target } from "./api";
 import { CommandEditor, Diff, TextView } from "./editor";
 import { ResultView, Status } from "./ResultView";
 import { Busy, BusyContext, Card, Empty, TrackContext, useAction } from "./ui";
@@ -12,6 +12,8 @@ const EXAMPLES = [
   "Change the biome at 5 -50 5 to desert, leaving neighbours unchanged",
   "Give every player a diamond",
 ];
+
+const PROVIDER_NAMES = { claude: "Claude", openai: "ChatGPT (OpenAI)", gemini: "Gemini", ollama: "Ollama", lmstudio: "LM Studio" };
 
 function parseSpec(text: string): unknown {
   try {
@@ -32,6 +34,7 @@ function Workspace({ target, projects }: { target: Target; projects: string[] })
   const action = useAction<Result>();
   const blocked = useContext(BusyContext);
   const ready = Boolean(target.version) && !blocked;
+  const needsModel = provider !== "claude" && !model.trim();
   const commands = code.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
   const expectations = expect.kind
     ? [{ kind: expect.kind, x: Number(expect.x), y: Number(expect.y), z: Number(expect.z), id: expect.id }]
@@ -39,8 +42,10 @@ function Workspace({ target, projects }: { target: Target; projects: string[] })
 
   const generate = () =>
     action.run(async (stage) => {
+      const key = providerKey(provider);
       const result = await runJob("/commands/generate",
-        { ...target, request, provider, model: model || null, project: project || null, runtime }, stage);
+        { ...target, request, provider, model: model || null, project: project || null, runtime }, stage,
+        key ? { "X-Provider-Key": key } : {});
       const generated = result.commands as string[] | undefined;
       if (generated?.length) setCode(generated.join("\n"));
       return result;
@@ -59,16 +64,22 @@ function Workspace({ target, projects }: { target: Target; projects: string[] })
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <select aria-label="Provider" value={provider} onChange={(e) => setProvider(e.target.value)}>
-              {["claude", "openai", "gemini", "ollama", "lmstudio"].map((p) => <option key={p}>{p}</option>)}
+              {Object.entries(PROVIDER_NAMES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
-            <input aria-label="Model" placeholder="model (claude: default)" value={model} onChange={(e) => setModel(e.target.value)} />
+            <input aria-label="Model" placeholder={provider === "claude" ? "model (optional)" : "model name (required)"} value={model} onChange={(e) => setModel(e.target.value)} />
             <select aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)}>
               <option value="">no project</option>
               {projects.map((p) => <option key={p}>{p}</option>)}
             </select>
             <label><input type="checkbox" checked={runtime} onChange={(e) => setRuntime(e.target.checked)} /> run in sandbox</label>
-            <button className="btn-primary ml-auto" disabled={!ready || !request.trim()} onClick={generate}>Generate commands</button>
+            <button className="btn-primary ml-auto" disabled={!ready || !request.trim() || needsModel} onClick={generate}>Generate commands</button>
           </div>
+          {(needsModel || KEY_PROVIDERS.some(([id]) => id === provider)) && (
+            <p className="text-xs text-zinc-500">
+              {needsModel && "Type the exact model name from your provider. "}
+              {KEY_PROVIDERS.some(([id]) => id === provider) && "Add your API key under Settings, unless the server already has one."}
+            </p>
+          )}
         </Card>
         <Card title="Commands" hint="One per line. Errors are underlined as you type.">
           <CommandEditor target={target} value={code} onChange={setCode} />
@@ -341,7 +352,14 @@ export default function App() {
     api<{ name: string }[]>("/projects").then((p) => setProjects(p.map((x) => x.name))).catch(() => {});
   }, []);
   useEffect(load, [load]);
-  const saveToken = (value: string) => { sessionStorage.setItem("minebrain-token", value); load(); };
+  const saveSettings = (form: HTMLFormElement) => {
+    const data = new FormData(form);
+    const token = data.get("token") as string;
+    if (token) sessionStorage.setItem("minebrain-token", token);
+    for (const [id] of KEY_PROVIDERS) saveProviderKey(id, (data.get(id) as string).trim());
+    form.closest("details")!.open = false;
+    load();
+  };
 
   return (
     <BusyContext.Provider value={running > 0}>
@@ -360,8 +378,14 @@ export default function App() {
             </select>
             <details className="relative ml-auto text-sm">
               <summary className="rounded-md px-2 py-1 text-zinc-400 hover:text-zinc-100">Settings</summary>
-              <form className="absolute right-0 mt-2 w-72 space-y-2 rounded-lg border border-zinc-700 bg-zinc-900 p-3 shadow-xl"
-                onSubmit={(e) => { e.preventDefault(); saveToken(new FormData(e.currentTarget).get("token") as string); }}>
+              <form className="absolute right-0 z-30 mt-2 w-72 space-y-2 rounded-lg border border-zinc-700 bg-zinc-900 p-3 shadow-xl"
+                onSubmit={(e) => { e.preventDefault(); saveSettings(e.currentTarget); }}>
+                {KEY_PROVIDERS.map(([id, label]) => (
+                  <label key={id} className="block text-xs text-zinc-400">{label}
+                    <input name={id} type="password" autoComplete="off" spellCheck={false} defaultValue={providerKey(id)} className="mt-1 w-full !bg-zinc-950" />
+                  </label>
+                ))}
+                <p className="text-xs text-zinc-500">Kept in this browser tab only, sent to your local server when you generate, and never saved to disk. Clear a field and save to remove it.</p>
                 <label className="block text-xs text-zinc-400">API token, only if the server requires one
                   <input name="token" type="password" autoComplete="off" className="mt-1 w-full !bg-zinc-950" />
                 </label>

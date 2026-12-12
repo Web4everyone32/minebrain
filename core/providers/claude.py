@@ -8,7 +8,8 @@
   beta `server-side-fallback-2026-07-01`): if the model declines on policy
   grounds, the API reruns the request on a fallback model in the same call.
   Pass `fallbacks=False` to turn this off.
-- Credentials: the SDK's own chain (ANTHROPIC_API_KEY, or `ant auth login`).
+- Credentials: the SDK's own chain (ANTHROPIC_API_KEY, or `ant auth login`), unless the
+  caller passes `api_key`.
 """
 
 from __future__ import annotations
@@ -24,13 +25,13 @@ class ClaudeProvider:
     name = "claude"
 
     def __init__(self, model: str = "claude-opus-5-5", *, effort: str = "high", fallbacks: bool = True,
-                 client: Any = None) -> None:
+                 client: Any = None, api_key: str | None = None) -> None:
         if client is None:
             try:
                 import anthropic
             except ImportError as e:  # pragma: no cover - optional dependency
                 raise ProviderError("install the Claude extra: pip install 'minebrain[claude]'") from e
-            client = anthropic.Anthropic()
+            client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
         self.client = client
         self.model = model
         self.effort = effort
