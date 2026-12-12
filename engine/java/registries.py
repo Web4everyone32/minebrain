@@ -78,6 +78,20 @@ class RegistryLookup:
         ids = self._data_ids(registry.split(":", 1)[1])
         return ids or None
 
+    def contains_data(self, folders: list[str], rid: str) -> tuple[bool | None, str | None]:
+        """Check the first candidate data folder that exists in this version's data.
+
+        Used where a folder was renamed between versions (e.g. configured
+        features: `worldgen/configured_feature` -> `worldgen/feature` in 26.x).
+        Returns (found, folder_used); (None, None) if no candidate exists.
+        """
+        rid = normalize_id(rid)
+        for folder in folders:
+            ids = self._data_ids(folder)
+            if ids:
+                return rid in ids, folder
+        return None, None
+
     def contains_tag(self, registry: str, tag: str) -> bool | None:
         if not self._data_files:
             return None

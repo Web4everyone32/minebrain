@@ -43,3 +43,40 @@ manifest).
 - No runtime execution exists.
 
 **Next:** BACKLOG P0 items 1-4.
+
+## 2026-12-12: First real ingestion (java/26.4)
+
+The user approved the server jar download.
+`minebrain ingest java 26.4 --allow-download` did the following:
+- Downloaded the 64,185,881-byte jar and checked it against sha1 `61082a6d…`.
+- Ran the data generator, which took about 15 seconds.
+- Stored `commands_tree`, `registries`, `blocks`, `datapack_index` (8,768 vanilla data files)
+  and `version_info` (`pack_version` data 129.0, resource 104.0; protocol 778).
+
+**Real data exposed two bugs:**
+1. 26.4 uses a different report format:
+   - Argument nodes are `"argument": {"type": "minecraft:integer", …}`, not
+     `parser`/`properties`.
+   - Entity properties are `players_only`/`single_result`, and score holders use `multiple`.
+   - The primitive types are `minecraft:*`, not `brigadier:*`.
+   - The first self-test still **passed with 0 parsers**. Commands would have come out as
+     inconclusive, not wrongly passed, but the self-test now fails when any argument node
+     has no parser, and demotes the namespace.
+   - A format adapter (`normalize_argument`) handles both formats.
+2. Configured features live in `worldgen/feature` in 26.4. The static registry was renamed to
+   `worldgen/feature_type`. Feature ids are now checked against whichever candidate folder
+   this version's own data contains.
+
+**Coverage:** all 63 argument types in 26.4 have a reader. Keyword and SNBT-like types check
+shape only and are reported as needing runtime validation.
+
+**Evidence:**
+- `pytest`: 105 passed, including 33 regression tests against the real 26.4 data.
+- The data catches Bedrock-only `testfor`, removed `replaceitem`, the pre-1.13 `effect`
+  syntax, unknown entities and biomes, and invalid block-state values.
+- `fillbiome ~ ~ ~ ~ ~ ~ minecraft:cherry_grove` reaches `static_validation_only`.
+
+**Still not verified:**
+- No runtime execution.
+- The legacy report format has not been checked against a real older version.
+- No independent reviewer.

@@ -458,7 +458,10 @@ def _entity(r, props, ctx):
 
 
 def _score_holder(r, props, ctx):
-    return read_entity(r, {"amount": props.get("amount", "multiple")}, ctx, allow_star=True)
+    multiple = props.get("amount", "multiple") == "multiple"
+    if not multiple and r.can_read() and r.peek() == "*":
+        raise r.error("'*' selects many score holders, but only one is allowed here")
+    return read_entity(r, {"amount": props.get("amount", "multiple")}, ctx, allow_star=multiple)
 
 
 def _game_profile(r, props, ctx):
@@ -490,6 +493,164 @@ def _greedy_shape(what: str) -> Reader:
     return reader
 
 
+
+# --------------------------------------------------------------------------
+# formats with fixed grammar (fully checkable statically)
+# --------------------------------------------------------------------------
+def _time(r, props, ctx):
+    start = r.cursor
+    v = r.read_float()
+    if r.can_read() and r.peek() in "dst":
+        unit = r.read()
+        v *= {"d": 24000, "s": 20, "t": 1}[unit]
+    _check_range(round(v), props, r, start)
+    return ArgOutcome(_slice(r, start))
+
+
+def _uuid(r, props, ctx):
+    start = r.cursor
+    while r.can_read() and r.peek() != " ":
+        r.skip()
+    text = _slice(r, start)
+    if not _UUID.match(text):
+        r.cursor = start
+        raise r.error(f"invalid UUID {text!r}")
+    return ArgOutcome(text)
+
+
+def _range(ints: bool) -> Reader:
+    def reader(r, props, ctx):
+        start = r.cursor
+        while r.can_read() and r.peek() != " ":
+            r.skip()
+        text = _slice(r, start)
+        lo, sep, hi = text.partition("..")
+        conv = int if ints else float
+        try:
+            vals = [conv(x) for x in (lo, hi) if x]
+        except ValueError:
+            r.cursor = start
+            raise r.error(f"invalid range {text!r}") from None
+        if not vals or (not sep and not lo):
+            r.cursor = start
+            raise r.error(f"invalid range {text!r}")
+        if sep and lo and hi and conv(lo) > conv(hi):
+            r.cursor = start
+            raise r.error(f"range minimum is above maximum in {text!r}")
+        return ArgOutcome(text)
+    return reader
+
+
+def _hex_color(r, props, ctx):
+    start = r.cursor
+    text = r.read_unquoted()
+    if not re.fullmatch(r"[0-9A-Fa-f]{6}", text):
+        r.cursor = start
+        raise r.error(f"invalid hex colour {text!r}")
+    return ArgOutcome(text)
+
+
+def _swizzle(r, props, ctx):
+    start = r.cursor
+    text = r.read_unquoted()
+    if not text or set(text) - set("xyz") or len(set(text)) != len(text):
+        r.cursor = start
+        raise r.error(f"invalid swizzle {text!r} (use a combination of x, y, z)")
+    return ArgOutcome(text)
+
+
+def _name(what: str) -> Reader:
+    """Objective/team names: syntax is checkable; existence is world state."""
+    def reader(r, props, ctx):
+        start = r.cursor
+        if not r.read_unquoted():
+            raise r.error(f"expected {what} name")
+        out = ArgOutcome(_slice(r, start))
+        out.notes.append(f"{what} must exist in the world at runtime")
+        return out
+    return reader
+
+
+def _enum_unverified(what: str) -> Reader:
+    """Keyword arguments whose allowed values are not in the reports."""
+    def reader(r, props, ctx):
+        start = r.cursor
+        if not r.read_unquoted():
+            raise r.error(f"expected {what}")
+        out = ArgOutcome(_slice(r, start), content_verified=False)
+        out.notes.append(f"{what}: allowed values are not in the server reports; needs runtime validation")
+        return out
+    return reader
+
+
+def _id_or_inline(registry: str, what: str) -> Reader:
+    """Loot tables, predicates, dialogs, ...: a registry id, or inline SNBT."""
+    def reader(r, props, ctx):
+        start = r.cursor
+        if r.can_read() and r.peek() in "{[":
+            r.read_balanced()
+            out = ArgOutcome(_slice(r, start), content_verified=False)
+            out.notes.append(f"inline {what}: shape checked only; content needs runtime validation")
+            return out
+        rid = read_resource_location(r)
+        out = ArgOutcome(_slice(r, start))
+        _check(ctx, registry, rid, out)
+        return out
+    return reader
+
+
+def _data_id(folders: list[str], what: str) -> Reader:
+    """An id checked against whichever candidate data folder this version ships."""
+    def reader(r, props, ctx):
+        start = r.cursor
+        rid = read_resource_location(r)
+        out = ArgOutcome(_slice(r, start))
+        found, folder = ctx.registries.contains_data(folders, rid)
+        label = normalize_id(rid)
+        if found is None:
+            out.content_verified = False
+            out.registry_checks.append(RegistryCheck(f"data:{'|'.join(folders)}", label, "unavailable"))
+            out.notes.append(f"no {what} data in this version's index; {label} unchecked")
+        else:
+            out.registry_checks.append(RegistryCheck(f"data:{folder}", label, "found" if found else "missing"))
+        return out
+    return reader
+
+
+def _particle(r, props, ctx):
+    start = r.cursor
+    pid = read_resource_location(r)
+    out = ArgOutcome("")
+    _check(ctx, "minecraft:particle_type", pid, out)
+    if r.can_read() and r.peek() in "{[":
+        r.read_balanced()
+        out.content_verified = False
+        out.notes.append("particle options: shape checked only; content needs runtime validation")
+    out.text = _slice(r, start)
+    return out
+
+
+def _dimension(r, props, ctx):
+    start = r.cursor
+    read_resource_location(r)
+    out = ArgOutcome(_slice(r, start), content_verified=False)
+    out.notes.append("dimensions are loaded levels, not listed in the reports; needs runtime validation")
+    return out
+
+
+def _message(r, props, ctx):
+    """Free text. Text containing '@' may embed selectors resolved at runtime."""
+    start = r.cursor
+    r.cursor = len(r.text)
+    out = ArgOutcome(_slice(r, start))
+    if not out.text:
+        raise r.error("expected a message")
+    if "@" in out.text:
+        out.content_verified = False
+        out.notes.append("message contains '@' (possible selector); needs runtime validation")
+    return out
+
+
 READERS: dict[str, Reader] = {
     "brigadier:bool": _bool,
     "brigadier:integer": _integer,
@@ -507,7 +668,7 @@ READERS: dict[str, Reader] = {
     "minecraft:rotation": _coords(2, ints=False, allow_local=False),
     "minecraft:resource_location": _resource_location,
     "minecraft:identifier": _resource_location,
-    "minecraft:dimension": _resource_location,
+    "minecraft:dimension": _dimension,
     "minecraft:function": _function,
     "minecraft:resource": _registry_arg(allow_tag=False),
     "minecraft:resource_key": _registry_arg(allow_tag=False),
@@ -522,7 +683,45 @@ READERS: dict[str, Reader] = {
     "minecraft:nbt_path": _shape_only("NBT path"),
     "minecraft:component": _shape_only("text component"),
     "minecraft:style": _shape_only("text style"),
-    "minecraft:message": _greedy_shape("message"),
+    "minecraft:message": _message,
+    # Names used by the current report format (seen in Java 26.4)
+    "minecraft:bool": _bool,
+    "minecraft:integer": _integer,
+    "minecraft:long": _integer,
+    "minecraft:float": _float,
+    "minecraft:double": _float,
+    "minecraft:word": lambda r, p, c: _string(r, {"type": "word"}, c),
+    "minecraft:quoted_string": lambda r, p, c: _string(r, {"type": "phrase"}, c),
+    "minecraft:greedy_string": lambda r, p, c: _string(r, {"type": "greedy"}, c),
+    "minecraft:time": _time,
+    "minecraft:uuid": _uuid,
+    "minecraft:int_range": _range(ints=True),
+    "minecraft:float_range": _range(ints=False),
+    "minecraft:hex_color": _hex_color,
+    "minecraft:swizzle": _swizzle,
+    "minecraft:objective": _name("objective"),
+    "minecraft:team": _name("team"),
+    "minecraft:particle": _particle,
+    "minecraft:loot_table": _id_or_inline("minecraft:loot_table", "loot table"),
+    "minecraft:loot_predicate": _id_or_inline("minecraft:predicate", "predicate"),
+    "minecraft:loot_modifier": _id_or_inline("minecraft:item_modifier", "item modifier"),
+    "minecraft:dialog": _id_or_inline("minecraft:dialog", "dialog"),
+    "minecraft:feature": _data_id(["worldgen/configured_feature", "worldgen/feature"], "configured feature"),
+    "minecraft:gamemode": _enum_unverified("game mode"),
+    "minecraft:heightmap": _enum_unverified("heightmap"),
+    "minecraft:entity_anchor": _enum_unverified("entity anchor"),
+    "minecraft:template_mirror": _enum_unverified("template mirror"),
+    "minecraft:template_rotation": _enum_unverified("template rotation"),
+    "minecraft:team_color": _enum_unverified("team colour"),
+    "minecraft:scoreboard_slot": _enum_unverified("scoreboard slot"),
+    "minecraft:swing_animation": _enum_unverified("swing animation"),
+    "minecraft:operation": _shape_only("scoreboard operation"),
+    "minecraft:objective_criteria": _shape_only("objective criteria"),
+    "minecraft:item_slot": _shape_only("item slot"),
+    "minecraft:resource_selector": _shape_only("resource selector"),
+    "minecraft:slot_source": _shape_only("slot source"),
+    "minecraft:context_int_provider": _shape_only("int provider"),
+    "minecraft:context_float_provider": _shape_only("float provider"),
 }
 
 

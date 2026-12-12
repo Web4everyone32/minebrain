@@ -1,6 +1,6 @@
 # ADR 0001: The server's data generator is the syntax authority for Java Edition
 
-Status: accepted (2026-12-12). Not yet exercised against a real jar.
+Status: accepted (2026-12-12). Exercised on 26.4, which uses the newer `"argument": {"type": …}` node format; both formats are supported.
 
 ## Context
 

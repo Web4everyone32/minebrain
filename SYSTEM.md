@@ -8,9 +8,9 @@ This file describes what exists **now**. Planned work is in [BACKLOG.md](BACKLOG
 |---|---|
 | Java version resolution from the official manifest | Implemented and tested offline. Live fetch verified once by hand on 2026-12-12 (latest release 26.4). |
 | Knowledge store (namespace-isolated, hashed records, support states) | Implemented and tested. File-backed. PostgreSQL + pgvector are not started. |
-| Server-report ingestion (`--reports` data generator) | Code written. **Not yet run against a real server jar**: the 64 MB jar download is waiting for approval. |
+| Server-report ingestion (`--reports` data generator) | **Run for java/26.4** on 2026-12-12: 94 commands, 97 registries, 63 argument types, `pack_version` data 129 / resource 104. Both report formats are handled. |
 | Release-notes ingestion (Minecraft Feedback / Zendesk API) | Implemented. Tested with a stubbed page. The API endpoint was confirmed live by hand. |
-| Command-tree parser + argument readers (Java) | Implemented. Tested against **synthetic fixtures** written in the report format, not against real reports. |
+| Command-tree parser + argument readers (Java) | Implemented. Tested against the **real 26.4 reports** (33 regression tests) and synthetic fixtures. All 63 argument types in 26.4 have a reader. Some check only shape or keyword form and report the rest as needing runtime validation. |
 | Gates G1-G8 | G1-G5 are implemented. G6/G7 return `not_available` because there is no sandbox yet. G8 returns `not_available` because there is no reviewer agent yet. |
 | Command IR + deterministic renderer | Implemented and tested. Nothing generates IR yet. |
 | CLI | `versions`, `ingest java`, `ingest release-notes`, `status`, `validate` |

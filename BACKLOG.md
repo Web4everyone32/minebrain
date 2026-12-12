@@ -5,19 +5,15 @@ An item is complete only when it has evidence (tests, logs, or a WORKLOG entry).
 
 ## P0: needed before any claim of real-version validation
 
-1. **Run real ingestion for one release.** Example: `minebrain ingest java 26.4 --allow-download`.
-   Confirm that `--reports` works with the bundler, collect the parser names from the real
-   `commands.json`, and record the self-test output in WORKLOG. *Blocked: waiting for approval
-   to download the 64 MB server jar.*
-2. **Real-report regression tests.** Ingest at least two releases with known differences
-   (for example `1.21.4` and `26.4`). Commit a small corpus of commands with expected
-   per-version outcomes under `tests/regression/`. These tests are opt-in through
-   `MINEBRAIN_REPORTS_VERSION`.
-3. **Add readers for the remaining argument types** that the real report shows, such as
-   `minecraft:gamemode`, `objective`, `team`, `color`, `time`, `uuid`, `int_range`,
-   `item_slot`, `particle`, `entity_anchor`, `swizzle` and `heightmap`. Derive the value sets
-   from the version's own data wherever possible. Until a reader exists, the argument is
-   reported as unverified, never as passed.
+1. ~~Run real ingestion for one release.~~ Done for 26.4 (see WORKLOG, 2026-12-12).
+2. **Second real version for cross-version regression.** Ingest an older release (for
+   example `1.21.4`, Java 21, ~57 MB jar) and check that the legacy report format
+   (`parser`/`properties`) parses. Then assert per-version differences, such as the
+   configured-feature folder rename. The 26.4 corpus is in `tests/regression/`.
+3. **Value sets for keyword arguments.** `gamemode`, `heightmap`, `entity_anchor`, `team_color`,
+   `scoreboard_slot`, `template_*` and `swing_animation` are read as one keyword and reported
+   as unverified. Their allowed values are not in the reports, so derive them at runtime (G6)
+   or by probing the server.
 4. **Settle `@n` availability per version.** Use the ingested official release notes or a
    runtime probe, and store the result as a namespace capability with its source.
 

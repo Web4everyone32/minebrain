@@ -183,8 +183,12 @@ def extract_reports(store: KnowledgeStore, ref: VersionRef, *, allow_download: b
                 put_payload(vk, "version_info", version_json, source_url=server["url"] + "#version.json",
                             source_type=SourceType.SERVER_BUNDLED_DATA,
                             verification=VerificationStatus.HASH_VERIFIED)
-        if (vk.support_state() or SupportState.DISCOVERED).rank < SupportState.INGESTED.rank:
+        cur = vk.support_state() or SupportState.DISCOVERED
+        if cur.rank < SupportState.INGESTED.rank:
             vk.advance(SupportState.INGESTED, evidence)
+        elif cur.rank > SupportState.INGESTED.rank:
+            # Fresh payloads must pass the self-test again before use.
+            vk.demote(SupportState.INGESTED, "re-ingested; self-test pending")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return vk
@@ -202,7 +206,9 @@ def self_test(vk: VersionKnowledge) -> dict[str, Any]:
     supported = sorted(p for p in parsers if p in READERS)
     unsupported = sorted(p for p in parsers if p not in READERS)
     bad_redirects = tree.check_redirects()
+    no_parser = tree.arguments_without_parser()
     report = {
+        "arguments_without_parser": no_parser[:20],
         "commands": len(tree.commands()),
         "parsers_total": len(parsers),
         "parsers_with_static_reader": supported,
@@ -212,8 +218,15 @@ def self_test(vk: VersionKnowledge) -> dict[str, Any]:
         "blocks_report": lookup.has_blocks,
         "datapack_index": lookup.has_data,
     }
-    ok = bool(tree.commands()) and not bad_redirects and lookup.has_static and lookup.has_blocks
+    # A tree whose argument nodes we cannot read (e.g. an unrecognised report
+    # format) must never be offered for static validation.
+    ok = (bool(tree.commands()) and bool(parsers) and not no_parser and not bad_redirects
+          and lookup.has_static and lookup.has_blocks)
     report["passed"] = ok
+    current = vk.support_state()
     if ok:
         vk.advance(SupportState.STATIC_VALIDATION_AVAILABLE, {"self_test": report})
+    elif current and current.rank >= SupportState.STATIC_VALIDATION_AVAILABLE.rank:
+        vk.demote(SupportState.INGESTED, "self-test failed: " + json.dumps(
+            {k: report[k] for k in ("parsers_total", "bad_redirects", "arguments_without_parser")}))
     return report

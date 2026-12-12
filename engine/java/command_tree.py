@@ -33,6 +33,7 @@ class Node:
     redirect: list[str] | None
     parser: str | None
     properties: dict[str, Any]
+    permissions: dict[str, Any] | None = None
     implicit_root_redirect: bool = False
 
 
@@ -63,16 +64,46 @@ class ParseResult:
         return self.steps[0].node if self.steps else None
 
 
+def normalize_argument(raw: dict[str, Any]) -> tuple[str | None, dict[str, Any]]:
+    """Read an argument node in either report format.
+
+    - Legacy format: {"parser": "brigadier:integer", "properties": {"min": 0}}
+      with entity properties {"amount": "single"|"multiple", "type": "players"|"entities"}.
+    - Current format (seen in 26.4): {"argument": {"type": "minecraft:integer", "min": 0}}
+      with entity properties {"single_result": bool, "players_only": bool} and
+      score holders {"multiple": bool}.
+
+    Properties are mapped to one canonical vocabulary; parser names are kept
+    exactly as the report spells them.
+    """
+    if "argument" in raw:
+        arg = dict(raw["argument"])
+        parser = arg.pop("type", None)
+        props = arg
+    else:
+        parser = raw.get("parser")
+        props = dict(raw.get("properties") or {})
+    if "single_result" in props:
+        props["amount"] = "single" if props.pop("single_result") else "multiple"
+    if "players_only" in props:
+        props["type"] = "players" if props.pop("players_only") else "entities"
+    if "multiple" in props and isinstance(props["multiple"], bool):
+        props["amount"] = "multiple" if props.pop("multiple") else "single"
+    return parser, props
+
+
 def _build(name: str, raw: dict[str, Any]) -> Node:
     children = {k: _build(k, v) for k, v in raw.get("children", {}).items()}
+    parser, props = normalize_argument(raw) if raw["type"] == "argument" else (None, {})
     node = Node(
         name=name,
         type=raw["type"],
         executable=bool(raw.get("executable", False)),
         children=children,
         redirect=raw.get("redirect"),
-        parser=raw.get("parser"),
-        properties=raw.get("properties", {}) or {},
+        parser=parser,
+        properties=props,
+        permissions=raw.get("permissions"),
     )
     if node.type == "literal" and not children and node.redirect is None and not node.executable:
         node.implicit_root_redirect = True
@@ -107,6 +138,17 @@ class CommandTree:
                 walk(c)
         walk(self.root)
         return found
+
+    def arguments_without_parser(self) -> list[str]:
+        missing: list[str] = []
+
+        def walk(n: Node, trail: str) -> None:
+            if n.type == "argument" and not n.parser:
+                missing.append(trail)
+            for k, c in n.children.items():
+                walk(c, f"{trail} {k}".strip())
+        walk(self.root, "")
+        return missing
 
     def check_redirects(self) -> list[str]:
         """Return every redirect that does not resolve (should be empty)."""

@@ -106,3 +106,33 @@ def test_function_context_rules(k_new):
     assert not validate(k_new, "/kill", context="function").syntax_ok
     assert validate(k_new, "/kill", context="chat").syntax_ok
     assert "macro" in validate(k_new, "$kill $(t)").syntax_errors[0]
+
+
+# ---- report-format handling (bugs found on the real 26.4 report) ---------
+from engine.java.command_tree import normalize_argument  # noqa: E402
+
+
+def test_current_report_format_is_normalised():
+    parser, props = normalize_argument({"type": "argument", "argument": {
+        "type": "minecraft:entity", "players_only": True, "single_result": False}})
+    assert parser == "minecraft:entity" and props == {"type": "players", "amount": "multiple"}
+    parser, props = normalize_argument({"type": "argument", "argument": {
+        "type": "minecraft:score_holder", "multiple": False}})
+    assert props == {"amount": "single"}
+    assert normalize_argument({"type": "argument", "parser": "brigadier:integer",
+                               "properties": {"min": 1}}) == ("brigadier:integer", {"min": 1})
+
+
+def test_self_test_refuses_unreadable_tree_and_demotes(store):
+    from knowledge.ingestion.java_server import put_payload, self_test
+    from knowledge.versioning.models import SourceType, SupportState, VerificationStatus
+    vk = store.version(NEW)
+    assert vk.support_state() is SupportState.STATIC_VALIDATION_AVAILABLE
+    # An argument node in an unknown shape: no parser can be read from it.
+    tree = {"type": "root", "children": {"kill": {"type": "literal", "children": {
+        "targets": {"type": "argument", "mystery": {"kind": "minecraft:entity"}, "executable": True}}}}}
+    put_payload(vk, "commands_tree", tree, source_url="x", source_type=SourceType.TEST_FIXTURE,
+                verification=VerificationStatus.UNVERIFIED)
+    report = self_test(vk)
+    assert not report["passed"] and report["arguments_without_parser"] == ["kill targets"]
+    assert vk.support_state() is SupportState.INGESTED
