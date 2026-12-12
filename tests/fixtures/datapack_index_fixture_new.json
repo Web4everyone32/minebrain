@@ -1,0 +1,11 @@
+{
+ "files": {
+  "minecraft": [
+   "tags/block/logs",
+   "tags/worldgen/biome/is_forest",
+   "worldgen/biome/cherry_grove",
+   "worldgen/biome/desert",
+   "worldgen/biome/plains"
+  ]
+ }
+}

@@ -1,0 +1,9 @@
+{
+ "files": {
+  "minecraft": [
+   "tags/blocks/logs",
+   "worldgen/biome/desert",
+   "worldgen/biome/plains"
+  ]
+ }
+}

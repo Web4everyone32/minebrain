@@ -1,0 +1,335 @@
+{
+ "children": {
+  "execute": {
+   "children": {
+    "as": {
+     "children": {
+      "targets": {
+       "parser": "minecraft:entity",
+       "properties": {
+        "amount": "multiple",
+        "type": "entities"
+       },
+       "redirect": [
+        "execute"
+       ],
+       "type": "argument"
+      }
+     },
+     "type": "literal"
+    },
+    "at": {
+     "children": {
+      "targets": {
+       "parser": "minecraft:entity",
+       "properties": {
+        "amount": "multiple",
+        "type": "entities"
+       },
+       "redirect": [
+        "execute"
+       ],
+       "type": "argument"
+      }
+     },
+     "type": "literal"
+    },
+    "if": {
+     "children": {
+      "block": {
+       "children": {
+        "pos": {
+         "children": {
+          "block": {
+           "executable": true,
+           "parser": "minecraft:block_predicate",
+           "redirect": [
+            "execute"
+           ],
+           "type": "argument"
+          }
+         },
+         "parser": "minecraft:block_pos",
+         "type": "argument"
+        }
+       },
+       "type": "literal"
+      }
+     },
+     "type": "literal"
+    },
+    "positioned": {
+     "children": {
+      "pos": {
+       "parser": "minecraft:vec3",
+       "redirect": [
+        "execute"
+       ],
+       "type": "argument"
+      }
+     },
+     "type": "literal"
+    },
+    "run": {
+     "type": "literal"
+    }
+   },
+   "type": "literal"
+  },
+  "fillbiome": {
+   "children": {
+    "from": {
+     "children": {
+      "to": {
+       "children": {
+        "biome": {
+         "children": {
+          "replace": {
+           "children": {
+            "filter": {
+             "executable": true,
+             "parser": "minecraft:resource_or_tag",
+             "properties": {
+              "registry": "minecraft:worldgen/biome"
+             },
+             "type": "argument"
+            }
+           },
+           "type": "literal"
+          }
+         },
+         "executable": true,
+         "parser": "minecraft:resource_or_tag",
+         "properties": {
+          "registry": "minecraft:worldgen/biome"
+         },
+         "type": "argument"
+        }
+       },
+       "parser": "minecraft:block_pos",
+       "type": "argument"
+      }
+     },
+     "parser": "minecraft:block_pos",
+     "type": "argument"
+    }
+   },
+   "type": "literal"
+  },
+  "function": {
+   "children": {
+    "name": {
+     "executable": true,
+     "parser": "minecraft:function",
+     "type": "argument"
+    }
+   },
+   "type": "literal"
+  },
+  "gamemode": {
+   "children": {
+    "gamemode": {
+     "children": {
+      "target": {
+       "executable": true,
+       "parser": "minecraft:entity",
+       "properties": {
+        "amount": "multiple",
+        "type": "players"
+       },
+       "type": "argument"
+      }
+     },
+     "executable": true,
+     "parser": "minecraft:gamemode",
+     "type": "argument"
+    }
+   },
+   "type": "literal"
+  },
+  "give": {
+   "children": {
+    "targets": {
+     "children": {
+      "item": {
+       "children": {
+        "count": {
+         "executable": true,
+         "parser": "brigadier:integer",
+         "properties": {
+          "min": 1
+         },
+         "type": "argument"
+        }
+       },
+       "executable": true,
+       "parser": "minecraft:item_stack",
+       "type": "argument"
+      }
+     },
+     "parser": "minecraft:entity",
+     "properties": {
+      "amount": "multiple",
+      "type": "players"
+     },
+     "type": "argument"
+    }
+   },
+   "type": "literal"
+  },
+  "kill": {
+   "children": {
+    "targets": {
+     "executable": true,
+     "parser": "minecraft:entity",
+     "properties": {
+      "amount": "multiple",
+      "type": "entities"
+     },
+     "type": "argument"
+    }
+   },
+   "executable": true,
+   "type": "literal"
+  },
+  "say": {
+   "children": {
+    "message": {
+     "executable": true,
+     "parser": "minecraft:message",
+     "type": "argument"
+    }
+   },
+   "type": "literal"
+  },
+  "scoreboard": {
+   "children": {
+    "players": {
+     "children": {
+      "set": {
+       "children": {
+        "targets": {
+         "children": {
+          "objective": {
+           "children": {
+            "score": {
+             "executable": true,
+             "parser": "brigadier:integer",
+             "type": "argument"
+            }
+           },
+           "parser": "minecraft:objective",
+           "type": "argument"
+          }
+         },
+         "parser": "minecraft:score_holder",
+         "properties": {
+          "amount": "multiple"
+         },
+         "type": "argument"
+        }
+       },
+       "type": "literal"
+      }
+     },
+     "type": "literal"
+    }
+   },
+   "type": "literal"
+  },
+  "setblock": {
+   "children": {
+    "pos": {
+     "children": {
+      "block": {
+       "children": {
+        "destroy": {
+         "executable": true,
+         "type": "literal"
+        },
+        "keep": {
+         "executable": true,
+         "type": "literal"
+        },
+        "replace": {
+         "executable": true,
+         "type": "literal"
+        }
+       },
+       "executable": true,
+       "parser": "minecraft:block_state",
+       "type": "argument"
+      }
+     },
+     "parser": "minecraft:block_pos",
+     "type": "argument"
+    }
+   },
+   "type": "literal"
+  },
+  "summon": {
+   "children": {
+    "entity": {
+     "children": {
+      "pos": {
+       "executable": true,
+       "parser": "minecraft:vec3",
+       "type": "argument"
+      }
+     },
+     "executable": true,
+     "parser": "minecraft:resource",
+     "properties": {
+      "registry": "minecraft:entity_type"
+     },
+     "type": "argument"
+    }
+   },
+   "type": "literal"
+  },
+  "teleport": {
+   "children": {
+    "destination": {
+     "executable": true,
+     "parser": "minecraft:entity",
+     "properties": {
+      "amount": "single",
+      "type": "entities"
+     },
+     "type": "argument"
+    },
+    "location": {
+     "executable": true,
+     "parser": "minecraft:vec3",
+     "type": "argument"
+    },
+    "targets": {
+     "children": {
+      "destination": {
+       "executable": true,
+       "parser": "minecraft:entity",
+       "properties": {
+        "amount": "single",
+        "type": "entities"
+       },
+       "type": "argument"
+      },
+      "location": {
+       "executable": true,
+       "parser": "minecraft:vec3",
+       "type": "argument"
+      }
+     },
+     "parser": "minecraft:entity",
+     "properties": {
+      "amount": "multiple",
+      "type": "entities"
+     },
+     "type": "argument"
+    }
+   },
+   "type": "literal"
+  }
+ },
+ "type": "root"
+}

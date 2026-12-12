@@ -1,0 +1,30 @@
+{
+ "minecraft:air": {},
+ "minecraft:cherry_log": {
+  "properties": {
+   "axis": [
+    "x",
+    "y",
+    "z"
+   ]
+  }
+ },
+ "minecraft:grass_block": {
+  "properties": {
+   "snowy": [
+    "false",
+    "true"
+   ]
+  }
+ },
+ "minecraft:oak_log": {
+  "properties": {
+   "axis": [
+    "x",
+    "y",
+    "z"
+   ]
+  }
+ },
+ "minecraft:stone": {}
+}
