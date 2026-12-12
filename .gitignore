@@ -9,3 +9,6 @@ dist/
 # Local knowledge store, cached server jars and generated game data: never commit
 .minebrain/
 *.jar
+node_modules/
+apps/web/dist/
+.claude/

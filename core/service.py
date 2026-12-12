@@ -304,7 +304,7 @@ class MineBrainService:
 
     # ------------------------------------------------------------ commands
     def validate_command(self, edition: str, version: str, commands: list[str], *, context: str = "function",
-                         runtime: bool = False,
+                         runtime: bool = False, record: bool = True,
                          expectations: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         self._ref(edition, version)
         if context not in ("function", "chat"):
@@ -314,7 +314,8 @@ class MineBrainService:
         res = run_validation(self.store, edition, version, self._commands(commands), context=context,
                              runtime=backend, acceptance=tests,
                              reviewer=deterministic_reviewer() if backend else None).to_json()
-        res["evidence_id"] = self._save_evidence("commands", res)
+        # Editor keystroke checks pass record=False so history stays meaningful.
+        res["evidence_id"] = self._save_evidence("commands", res) if record else ""
         return res
 
     def execute_command_sandbox(self, edition: str, version: str, commands: list[str]) -> dict[str, Any]:

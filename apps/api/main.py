@@ -21,7 +21,7 @@ from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -94,6 +94,7 @@ class Criterion(BaseModel):
 class ValidateRequest(Target):
     commands: list[str] = Field(min_length=1, max_length=200)
     context: Literal["function", "chat"] = "function"
+    record: bool = True
 
 
 class ExecuteRequest(Target):
@@ -247,7 +248,8 @@ def knowledge_ingest(req: IngestRequest, svc: MineBrainService = Depends(service
 # ---------------------------------------------------------------- commands
 @app.post("/commands/validate", response_model=ValidateResponse)
 def validate_commands(req: ValidateRequest, svc: MineBrainService = Depends(service)) -> ValidateResponse:
-    res = svc.validate_command(req.edition, req.version, req.commands, context=req.context)
+    res = svc.validate_command(req.edition, req.version, req.commands, context=req.context,
+                               record=req.record)
     return ValidateResponse(**res)
 
 
@@ -386,3 +388,7 @@ def agents_status(svc: MineBrainService = Depends(service)):
 _DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 if _DIST.is_dir():
     app.mount("/ui", StaticFiles(directory=_DIST, html=True), name="ui")
+
+    @app.get("/", include_in_schema=False)
+    def home() -> RedirectResponse:
+        return RedirectResponse("/ui/")

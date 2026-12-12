@@ -1,0 +1,11 @@
+@import "tailwindcss";
+
+input, select, textarea {
+  @apply rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm;
+}
+button {
+  @apply cursor-pointer rounded bg-emerald-700 px-3 py-1 text-sm font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40;
+}
+th, td {
+  @apply border-b border-zinc-800 px-2 py-1 text-left align-top;
+}
