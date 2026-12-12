@@ -91,3 +91,14 @@ def test_all_gates_passed_is_the_only_verified():
     for g in Gate:
         rep.record(GateResult(g, GateStatus.PASSED, "ok", {"e": 1}))
     assert rep.label is ResultLabel.VERIFIED
+
+
+def test_executed_but_untested_is_not_called_static_only():
+    from harness.gates.gates import GateReport, GateResult, GateStatus
+
+    report = GateReport()
+    for gate in (Gate.G1, Gate.G2, Gate.G3, Gate.G4, Gate.G5, Gate.G6):
+        report.record(GateResult(gate, GateStatus.PASSED, "ok"))
+    report.record(GateResult(Gate.G7, GateStatus.NOT_AVAILABLE, "no tests"))
+    report.finish()
+    assert report.label is ResultLabel.PARTIALLY_VALIDATED

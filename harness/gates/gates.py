@@ -96,7 +96,9 @@ class GateReport:
         if g5_ok and all(s(g) is GateStatus.PASSED for g in GATE_ORDER if g is not Gate.G5):
             return ResultLabel.VERIFIED
         static = [Gate.G1, Gate.G2, Gate.G3, Gate.G4, Gate.G5]
-        if all(s(g) is GateStatus.PASSED for g in static):
+        # "Static only" means nothing was executed. Something that ran but was
+        # not behaviour-tested is partially validated.
+        if s(Gate.G6) is not GateStatus.PASSED and all(s(g) is GateStatus.PASSED for g in static):
             return ResultLabel.STATIC_VALIDATION_ONLY
         return ResultLabel.PARTIALLY_VALIDATED
 
