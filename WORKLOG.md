@@ -67,7 +67,7 @@ The user approved the server jar download.
    `worldgen/feature_type`. Feature ids are now checked against whichever candidate folder
    this version's own data contains.
 
-**Coverage:** all 63 argument types in 26.4 have a reader. Keyword and SNBT-like types check
+**Coverage:** all 59 argument types in 26.4 have a reader. Keyword and SNBT-like types check
 shape only and are reported as needing runtime validation.
 
 **Evidence:**

@@ -722,6 +722,10 @@ READERS: dict[str, Reader] = {
     "minecraft:slot_source": _shape_only("slot source"),
     "minecraft:context_int_provider": _shape_only("int provider"),
     "minecraft:context_float_provider": _shape_only("float provider"),
+    # Names used by older report formats (seen in Java 1.21.4)
+    "minecraft:angle": _coords(1, ints=False, allow_local=False),
+    "minecraft:color": _enum_unverified("colour"),
+    "minecraft:item_slots": _shape_only("item slots"),
 }
 
 
