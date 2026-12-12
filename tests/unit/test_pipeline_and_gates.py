@@ -17,6 +17,7 @@ def test_valid_command_is_static_validation_only_never_verified(store):
     assert res.report.label is ResultLabel.STATIC_VALIDATION_ONLY
     assert _status(res, Gate.G6) is GateStatus.NOT_AVAILABLE
     assert _status(res, Gate.G7) is GateStatus.NOT_AVAILABLE
+    assert _status(res, Gate.G8) is GateStatus.NOT_AVAILABLE  # no reviewer yet: no claim
     assert "TEST FIXTURES" in res.report.results()[1].summary
 
 

@@ -11,7 +11,7 @@ This file describes what exists **now**. Planned work is in [BACKLOG.md](BACKLOG
 | Server-report ingestion (`--reports` data generator) | Code written. **Not yet run against a real server jar**: the 64 MB jar download is waiting for approval. |
 | Release-notes ingestion (Minecraft Feedback / Zendesk API) | Implemented. Tested with a stubbed page. The API endpoint was confirmed live by hand. |
 | Command-tree parser + argument readers (Java) | Implemented. Tested against **synthetic fixtures** written in the report format, not against real reports. |
-| Gates G1-G8 | G1-G5 and G8 are implemented. G6/G7 always return `not_available`, because there is no sandbox yet. |
+| Gates G1-G8 | G1-G5 are implemented. G6/G7 return `not_available` because there is no sandbox yet. G8 returns `not_available` because there is no reviewer agent yet. |
 | Command IR + deterministic renderer | Implemented and tested. Nothing generates IR yet. |
 | CLI | `versions`, `ingest java`, `ingest release-notes`, `status`, `validate` |
 | REST API | `GET /versions`, `GET /versions/{edition}/{version}`, `POST /commands/validate` |
@@ -33,7 +33,7 @@ CLI / REST
      G5 registry / schema            registry ids, block-state properties, tags;
                                      unverifiable content -> inconclusive
      G6/G7 runtime / behaviour       not_available (phase 3)
-     G8 review                       deterministic evidence-consistency check
+     G8 independent review           not_available (phase 4)
   -> label: verified | static_validation_only | partially_validated | rejected
 ```
 

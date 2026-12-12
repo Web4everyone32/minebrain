@@ -34,7 +34,7 @@
 - Gates G1-G8, with the label computed rather than supplied.
 - Command IR and renderer, the CLI, and three API endpoints.
 
-**Evidence:** `pytest`: 70 passed (offline; synthetic fixtures plus a trimmed copy of the real
+**Evidence:** `pytest`: 70 passed; after the G8 fix, the count is unchanged and the G8 assertion was added (offline; synthetic fixtures plus a trimmed copy of the real
 manifest).
 
 **Not verified:**

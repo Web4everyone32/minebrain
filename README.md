@@ -4,9 +4,10 @@ MineBrain is a version-aware Minecraft development platform. Its aim is to gener
 and datapacks only after the target game version's own data says they are valid. Later, the
 target version's own server will also confirm them at runtime.
 
-> **Status: early (phase 1).** Java Edition static validation works against a version's
-> command tree and registries. There is no runtime sandbox, AI generation, UI or Bedrock
-> support yet, so no output is ever labelled `verified`. See [SYSTEM.md](SYSTEM.md) and
+> **Status: early (phase 1).** Java Edition static validation is implemented and tested
+> against synthetic fixtures. It has not yet run against a real version's server reports.
+> There is no runtime sandbox, independent reviewer, AI generation, UI or Bedrock support
+> yet, so no output is ever labelled `verified`. See [SYSTEM.md](SYSTEM.md) and
 > [BACKLOG.md](BACKLOG.md).
 
 ## How it avoids version mixing

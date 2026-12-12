@@ -158,15 +158,10 @@ def run_validation(
     else:  # pragma: no cover - Phase 3
         raise NotImplementedError("runtime backends arrive in phase 3")
 
-    # ---- G8: independent review of the evidence ------------------------
-    issues = []
-    for r in report.results():
-        if r.status is GateStatus.PASSED and not (r.evidence or r.summary):
-            issues.append(f"{r.gate.name} passed without evidence")
-    if issues:
-        report.record(GateResult(Gate.G8, GateStatus.FAILED, "review found unsupported claims", {"issues": issues}))
-    else:
-        report.record(GateResult(Gate.G8, GateStatus.PASSED,
-                                 "evidence is consistent with the computed label "
-                                 "(runtime claims: none)"))
+    # ---- G8: independent review ----------------------------------------
+    # No independent review agent exists yet (phase 4). Reporting "passed"
+    # here would be an unsupported claim, so G8 is honestly unavailable and
+    # the `verified` label is unreachable until a reviewer exists.
+    report.record(GateResult(Gate.G8, GateStatus.NOT_AVAILABLE,
+                             "no independent review agent yet (phase 4)"))
     return done()
