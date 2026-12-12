@@ -43,6 +43,14 @@ class SandboxError(RuntimeError):
     pass
 
 
+class DatapackRejected(SandboxError):
+    """The server refused to start because of the datapack under test."""
+
+    def __init__(self, causes: list[str]) -> None:
+        super().__init__("server refused the datapack: " + " | ".join(causes[:4]))
+        self.causes = causes
+
+
 # ------------------------------------------------------------------ EULA
 def eula_path(store: KnowledgeStore) -> Path:
     return store.root / "eula.json"
@@ -67,6 +75,9 @@ def accept_eula(store: KnowledgeStore, how: str) -> Path:
 
 
 # ------------------------------------------------------------------ limits
+_PACK_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
+
 @dataclass(frozen=True)
 class Limits:
     memory_mb: int = 1536
@@ -102,7 +113,8 @@ class CommandOutput:
 
 class SandboxServer:
     def __init__(self, store: KnowledgeStore, ref: VersionRef, *, backend: str = "auto",
-                 limits: Limits = Limits(), java_cmd: str = "java") -> None:
+                 limits: Limits = Limits(), java_cmd: str = "java",
+                 datapacks: dict[str, dict[str, bytes]] | None = None) -> None:
         if ref.edition is not Edition.JAVA:
             raise SandboxError("only Java Edition servers are supported")
         if not eula_accepted(store):
@@ -124,6 +136,14 @@ class SandboxServer:
         self._marker = itertools.count()
         self._commands = 0
         self.container = f"minebrain-{uuid.uuid4().hex[:12]}"
+        self.datapacks = datapacks or {}
+        for name, files in self.datapacks.items():
+            if not _PACK_NAME.fullmatch(name):
+                raise SandboxError(f"invalid datapack folder name {name!r}")
+            for rel in files:
+                parts = rel.split("/")
+                if rel.startswith("/") or "\\" in rel or any(x in ("", ".", "..") for x in parts):
+                    raise SandboxError(f"unsafe datapack path {rel!r}")
 
     # ---------------------------------------------------------- lifecycle
     @staticmethod
@@ -171,6 +191,12 @@ class SandboxServer:
             f"# accepted by the MineBrain user, see {EULA_URL}\neula=true\n", encoding="utf-8")
         (self.workdir / "server.properties").write_text(
             "".join(f"{k}={v}\n" for k, v in SERVER_PROPERTIES.items()), encoding="utf-8")
+        for name, files in self.datapacks.items():
+            root = self.workdir / "world" / "datapacks" / name
+            for rel, data in files.items():
+                target = root / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
         env = {k: v for k, v in os.environ.items()
                if k in ("PATH", "SYSTEMROOT", "TEMP", "TMP", "JAVA_HOME", "HOME", "USERPROFILE",
                         "DOCKER_HOST", "LOCALAPPDATA", "APPDATA", "PROGRAMDATA")}
@@ -189,7 +215,13 @@ class SandboxServer:
             if "FAILED TO BIND" in line or "Exception in server tick loop" in line:
                 break
         tail = "\n".join(self.log[-30:])
+        rejected = None
+        if self.datapacks and any("Failed to load datapacks" in ln for ln in self.log):
+            causes = [ln for ln in self.log if ln.startswith("Caused by:") or "Failed to load" in ln]
+            rejected = list(dict.fromkeys(causes))[:20]
         self.stop()
+        if rejected is not None:
+            raise DatapackRejected(rejected)
         raise SandboxError(f"server {self.ref} did not start ({self.backend}):\n{tail}")
 
     def _pump(self) -> None:

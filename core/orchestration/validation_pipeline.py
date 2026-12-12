@@ -53,6 +53,74 @@ class PipelineResult:
         }
 
 
+def resolve_knowledge(store: KnowledgeStore, edition: str, version: str, report: GateReport, *,
+                      allow_test_fixtures: bool = False,
+                      on_target: Callable[[str], None] = lambda ns: None) -> tuple[VersionRef, JavaKnowledge] | None:
+    """Gates G1 and G2, shared by command and datapack validation.
+
+    Records both gates on `report` and returns the target and its knowledge,
+    or None if either gate failed.
+    """
+    # ---- G1: edition + exact version ------------------------------------
+    try:
+        ed = Edition.parse(edition)
+        ref = VersionRef(ed, version)
+    except ValueError as e:
+        report.record(GateResult(Gate.G1, GateStatus.FAILED, str(e)))
+        return None
+    on_target(ref.namespace)
+    if ed is Edition.BEDROCK:
+        report.record(GateResult(Gate.G1, GateStatus.FAILED,
+                                 "Bedrock Edition validation is not implemented yet (roadmap phase 7); "
+                                 "Java knowledge is never used for Bedrock commands",
+                                 {"edition": ed.value}))
+        return None
+    vk = store.version(ref)
+    state = vk.support_state()
+    if state is None or state.rank < SupportState.INGESTED.rank:
+        report.record(GateResult(Gate.G1, GateStatus.FAILED,
+                                 f"{ref} is not ingested (support state: {state.value if state else 'unknown'}). "
+                                 f"Run: minebrain ingest java {ref.version}",
+                                 {"namespace": ref.namespace}))
+        return None
+    report.record(GateResult(Gate.G1, GateStatus.PASSED, f"target resolved to {ref}",
+                             {"namespace": ref.namespace, "support_state": state.value}))
+
+    # ---- G2: authoritative knowledge for exactly this namespace ---------
+    try:
+        knowledge = JavaKnowledge.load(vk)
+    except (KnowledgeNotAvailable, ValueError) as e:
+        report.record(GateResult(Gate.G2, GateStatus.FAILED, f"knowledge unavailable: {e}"))
+        return None
+    sources = [
+        {"kind": k, "source_url": r.source_url, "source_type": r.source_type.value,
+         "content_hash": r.content_hash, "retrieved_at": r.retrieved_at,
+         "authoritative": r.authoritative}
+        for k, r in knowledge.records.items()
+    ]
+    non_auth = [s for s in sources if not s["authoritative"]]
+    fixtures_ok = allow_test_fixtures and all(s["source_type"] == SourceType.TEST_FIXTURE.value for s in non_auth)
+    if non_auth and not fixtures_ok:
+        report.record(GateResult(Gate.G2, GateStatus.FAILED,
+                                 "knowledge for this namespace is not from an authoritative source",
+                                 {"sources": sources}))
+        return None
+    if state.rank < SupportState.STATIC_VALIDATION_AVAILABLE.rank:
+        report.record(GateResult(Gate.G2, GateStatus.FAILED,
+                                 f"{ref} knowledge is ingested but has not passed its self-test",
+                                 {"sources": sources}))
+        return None
+    if any(r.ref != ref for r in knowledge.records.values()):
+        report.record(GateResult(Gate.G2, GateStatus.FAILED, "cross-version knowledge detected"))
+        return None
+    summary = "knowledge loaded from " + ", ".join(sorted({s["source_type"] for s in sources}))
+    if non_auth:
+        summary += " (TEST FIXTURES: not authoritative)"
+    report.record(GateResult(Gate.G2, GateStatus.PASSED, summary, {"sources": sources}))
+    return ref, knowledge
+
+
+
 def run_validation(
     store: KnowledgeStore,
     edition: str,
@@ -72,62 +140,11 @@ def run_validation(
         report.finish()
         return result
 
-    # ---- G1: edition + exact version ------------------------------------
-    try:
-        ed = Edition.parse(edition)
-        ref = VersionRef(ed, version)
-    except ValueError as e:
-        report.record(GateResult(Gate.G1, GateStatus.FAILED, str(e)))
+    resolved = resolve_knowledge(store, edition, version, report, allow_test_fixtures=allow_test_fixtures,
+                                 on_target=lambda ns: setattr(result, "target", ns))
+    if resolved is None:
         return done()
-    result.target = ref.namespace
-    if ed is Edition.BEDROCK:
-        report.record(GateResult(Gate.G1, GateStatus.FAILED,
-                                 "Bedrock Edition validation is not implemented yet (roadmap phase 7); "
-                                 "Java knowledge is never used for Bedrock commands",
-                                 {"edition": ed.value}))
-        return done()
-    vk = store.version(ref)
-    state = vk.support_state()
-    if state is None or state.rank < SupportState.INGESTED.rank:
-        report.record(GateResult(Gate.G1, GateStatus.FAILED,
-                                 f"{ref} is not ingested (support state: {state.value if state else 'unknown'}). "
-                                 f"Run: minebrain ingest java {ref.version}",
-                                 {"namespace": ref.namespace}))
-        return done()
-    report.record(GateResult(Gate.G1, GateStatus.PASSED, f"target resolved to {ref}",
-                             {"namespace": ref.namespace, "support_state": state.value}))
-
-    # ---- G2: authoritative knowledge for exactly this namespace ---------
-    try:
-        knowledge = JavaKnowledge.load(vk)
-    except (KnowledgeNotAvailable, ValueError) as e:
-        report.record(GateResult(Gate.G2, GateStatus.FAILED, f"knowledge unavailable: {e}"))
-        return done()
-    sources = [
-        {"kind": k, "source_url": r.source_url, "source_type": r.source_type.value,
-         "content_hash": r.content_hash, "retrieved_at": r.retrieved_at,
-         "authoritative": r.authoritative}
-        for k, r in knowledge.records.items()
-    ]
-    non_auth = [s for s in sources if not s["authoritative"]]
-    fixtures_ok = allow_test_fixtures and all(s["source_type"] == SourceType.TEST_FIXTURE.value for s in non_auth)
-    if non_auth and not fixtures_ok:
-        report.record(GateResult(Gate.G2, GateStatus.FAILED,
-                                 "knowledge for this namespace is not from an authoritative source",
-                                 {"sources": sources}))
-        return done()
-    if state.rank < SupportState.STATIC_VALIDATION_AVAILABLE.rank:
-        report.record(GateResult(Gate.G2, GateStatus.FAILED,
-                                 f"{ref} knowledge is ingested but has not passed its self-test",
-                                 {"sources": sources}))
-        return done()
-    if any(r.ref != ref for r in knowledge.records.values()):
-        report.record(GateResult(Gate.G2, GateStatus.FAILED, "cross-version knowledge detected"))
-        return done()
-    summary = "knowledge loaded from " + ", ".join(sorted({s["source_type"] for s in sources}))
-    if non_auth:
-        summary += " (TEST FIXTURES: not authoritative)"
-    report.record(GateResult(Gate.G2, GateStatus.PASSED, summary, {"sources": sources}))
+    ref, knowledge = resolved
 
     # ---- G3: plan -------------------------------------------------------
     probe_problems = [p for t in result.acceptance for p in static_check_probes(t, knowledge)]

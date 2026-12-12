@@ -71,6 +71,10 @@ class MinecraftRuntime:
         out = self.server.console(f"execute store success score {HOLDER} {OBJECTIVE} run {command}")
         score = self._score()
         status = {None: "unknown", -1: "not_parsed", 0: "failed"}.get(score, "succeeded")
+        if score == -1 and any("Running function " in ln for ln in out.lines):
+            # A function without `return` runs but stores no result, so the score
+            # stays untouched; the engine's "Running function" line is the evidence.
+            status, score = "succeeded", None
         return CommandRun(command, status, out.lines, score)
 
     def check(self, condition: str) -> bool | None:
@@ -81,6 +85,15 @@ class MinecraftRuntime:
         if r.status == "failed":
             return False
         return None
+
+    def datapack_status(self, name: str, namespaces: list[str]) -> dict[str, Any]:
+        """Was the pack enabled, and did loading log errors about it?"""
+        listing = self.server.console("datapack list enabled").lines
+        enabled = any(f"file/{name}" in ln for ln in listing)
+        keys = [name] + [f"{ns}:" for ns in namespaces]
+        errors = [ln for ln in self.server.log
+                  if ("/ERROR]" in ln or "/WARN]" in ln) and any(k in ln for k in keys)]
+        return {"enabled": enabled, "listing": listing[-5:], "log_errors": errors[:50]}
 
     def query(self, command: str) -> CommandRun:
         """Run a read-only command (e.g. `data get ...`) and return its feedback."""
@@ -94,8 +107,8 @@ class SandboxRuntimeBackend:
         self.store, self.backend, self.limits = store, backend, limits
 
     @contextmanager
-    def open(self, ref: VersionRef) -> Iterator[MinecraftRuntime]:
-        with SandboxServer(self.store, ref, backend=self.backend, limits=self.limits) as srv:
+    def open(self, ref: VersionRef, datapacks: dict[str, dict[str, bytes]] | None = None) -> Iterator[MinecraftRuntime]:
+        with SandboxServer(self.store, ref, backend=self.backend, limits=self.limits, datapacks=datapacks) as srv:
             yield MinecraftRuntime(srv)
 
     def execute(self, ref: VersionRef, lines: list[str]) -> dict[str, Any]:

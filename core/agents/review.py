@@ -42,7 +42,10 @@ def deterministic_reviewer(llm_critic: LlmCritic | None = None):
             if len(runs) != len(result.validations):
                 issues.append("G6: number of engine runs does not match the commands")
             for r in runs:
-                if r.get("status") != "succeeded" or not isinstance(r.get("score"), int) or r["score"] < 1:
+                scored = isinstance(r.get("score"), int) and r["score"] >= 1
+                ran_function = r.get("score") is None and any(
+                    "Running function " in ln for ln in r.get("feedback", []))
+                if r.get("status") != "succeeded" or not (scored or ran_function):
                     issues.append(f"G6: no engine evidence of success for {r.get('command')!r}")
 
         # 3. Behaviour claims, from expected vs actual per check.

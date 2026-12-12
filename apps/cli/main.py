@@ -142,6 +142,58 @@ def cmd_generate(args) -> int:
     return 0 if report.status not in ("rejected", "error") else 1
 
 
+def _print_datapack(data: dict) -> None:
+    print(f"target: {data['target']}   result: {data['label'].upper()}")
+    for g in data["gates"]:
+        print(f"  {g['gate']:<40} {g['status']:<14} {g['summary'][:200]}")
+    for i in data["issues"]:
+        if i["severity"] == "error":
+            print(f"  {i['path']}:{i['line'] or ''} {i['message']}")
+
+
+def cmd_datapack(args) -> int:
+    from datapacks.generator.build import DatapackSpec, build
+    from datapacks.migration.migrate import migrate
+    from datapacks.model import Datapack, load_layout
+    from datapacks.validation.validate import validate_datapack
+    from knowledge.versioning.models import Edition, VersionRef
+    store = _store(args)
+    if args.action == "build":
+        ref = VersionRef(Edition.parse(args.edition), args.version)
+        spec = DatapackSpec.from_dict(json.loads(Path(args.path).read_text(encoding="utf-8")))
+        pack = build(spec, load_layout(store.version(ref)))
+        out = Path(args.out or f"{spec.name}-{ref.version}.zip")
+        out.write_bytes(pack.to_zip())
+        print(f"wrote {out} (not validated; run `minebrain datapack validate`)")
+        return 0
+    pack = Datapack.load(Path(args.path))
+    if args.action == "migrate":
+        report = migrate(store, pack, VersionRef(Edition.parse(args.edition), args.from_version),
+                         VersionRef(Edition.parse(args.edition), args.version))
+        out = Path(args.out or f"{pack.name}-{args.version}.zip")
+        out.write_bytes(report.pack.to_zip())
+        data = report.to_json()
+        print(json.dumps(data, indent=2) if args.json else
+              "\n".join([f"migrated {data['source']} -> {data['target']}, wrote {out}"] + data["changes"] +
+                        [f"NEEDS MANUAL WORK {i['path']}:{i['line'] or ''} {i['message']}"
+                         for i in data["issues"] if i["severity"] == "error"]))
+        return 1 if report.needs_manual_work else 0
+    runtime = None
+    if args.runtime:
+        from harness.execution.runtime import SandboxRuntimeBackend
+        runtime = SandboxRuntimeBackend(store, backend=args.sandbox)
+    acceptance = []
+    if args.expect_block:
+        from harness.behavioural_tests.library import block_placed_test
+        x, y, z, block = args.expect_block
+        acceptance.append(block_placed_test(int(x), int(y), int(z), block))
+    res = validate_datapack(store, args.edition, args.version, pack, runtime=runtime,
+                            acceptance=acceptance, entry=args.entry)
+    data = res.to_json()
+    print(json.dumps(data, indent=2, default=str)) if args.json else _print_datapack(data)
+    return 1 if data["label"] == "rejected" else 0
+
+
 def cmd_memory(args) -> int:
     from core.memory.project_memory import ProjectMemory
     print(ProjectMemory(_store(args), args.project).export_markdown())
@@ -214,6 +266,27 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--json", action="store_true")
     g.add_argument("request", nargs="+")
     g.set_defaults(fn=cmd_generate)
+
+    dp = sub.add_parser("datapack", help="build, validate or migrate datapacks").add_subparsers(
+        dest="action", required=True)
+    for action, help_text in (("build", "build a ZIP from a JSON spec"),
+                              ("validate", "validate (and with --runtime, load-test) a folder or ZIP"),
+                              ("migrate", "carry a folder or ZIP to another version")):
+        d = dp.add_parser(action, help=help_text)
+        d.add_argument("path")
+        d.add_argument("--edition", required=True)
+        d.add_argument("--version", required=True, help="exact target version")
+        d.add_argument("--json", action="store_true")
+        d.set_defaults(fn=cmd_datapack)
+        if action in ("build", "migrate"):
+            d.add_argument("--out")
+        if action == "migrate":
+            d.add_argument("--from-version", required=True)
+        if action == "validate":
+            d.add_argument("--runtime", action="store_true")
+            d.add_argument("--sandbox", choices=["auto", "docker", "local"], default="auto")
+            d.add_argument("--entry", help="function to run for behaviour tests, e.g. demo:start")
+            d.add_argument("--expect-block", nargs=4, metavar=("X", "Y", "Z", "BLOCK"))
 
     m = sub.add_parser("memory", help="export a project's memory as Markdown")
     m.add_argument("project")
