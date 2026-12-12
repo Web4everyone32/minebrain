@@ -113,6 +113,41 @@ def cmd_validate(args) -> int:
     return 1 if data["label"] == "rejected" else 0
 
 
+def cmd_generate(args) -> int:
+    from core.brain.brain import Brain, BrainConfig
+    from core.providers.base import TokenBudget, get_provider
+    store = _store(args)
+    runtime = None
+    if args.runtime:
+        from harness.execution.runtime import SandboxRuntimeBackend
+        runtime = SandboxRuntimeBackend(store, backend=args.sandbox)
+    provider = get_provider(args.provider, args.model)
+    cfg = BrainConfig(max_attempts=args.max_attempts, budget=TokenBudget(max_calls=args.max_calls))
+    report = Brain(store, provider, runtime=runtime, config=cfg).run(
+        " ".join(args.request), edition=args.edition, version=args.version, project=args.project)
+    if args.json:
+        print(json.dumps(report.to_json(), indent=2, default=str))
+        return 0 if report.status not in ("rejected", "error") else 1
+    print(f"target: {report.target}   result: {report.status.upper()}")
+    print(f"  {report.message}")
+    for a in report.attempts:
+        print(f"  attempt {a['attempt']}: {a.get('label', 'error')}  {a.get('error', '')}")
+        for c in a.get("commands", []):
+            print(f"      {c}")
+    if report.commands:
+        print("commands:")
+        for c in report.commands:
+            print(f"  {c}")
+    print(f"budget: {report.budget}   time: {report.seconds}s")
+    return 0 if report.status not in ("rejected", "error") else 1
+
+
+def cmd_memory(args) -> int:
+    from core.memory.project_memory import ProjectMemory
+    print(ProjectMemory(_store(args), args.project).export_markdown())
+    return 0
+
+
 def cmd_eula(args) -> int:
     from harness.sandbox.server import EULA_URL, accept_eula, eula_accepted
     store = _store(args)
@@ -165,6 +200,24 @@ def build_parser() -> argparse.ArgumentParser:
                      help="behavioural test: BLOCK is placed at X Y Z")
     val.add_argument("command", nargs="*")
     val.set_defaults(fn=cmd_validate)
+
+    g = sub.add_parser("generate", help="AI: request -> acceptance tests -> commands -> gates, with retries")
+    g.add_argument("--edition", help="java or bedrock (required; never assumed)")
+    g.add_argument("--version", help="exact version id (required; never assumed)")
+    g.add_argument("--provider", default="claude", help="claude, openai, gemini, ollama or lmstudio")
+    g.add_argument("--model", help="model id (default for claude: claude-opus-5-5)")
+    g.add_argument("--project", help="project memory to read from and write to")
+    g.add_argument("--runtime", action="store_true", help="execute and behaviour-test in a sandbox server")
+    g.add_argument("--sandbox", choices=["auto", "docker", "local"], default="auto")
+    g.add_argument("--max-attempts", type=int, default=3)
+    g.add_argument("--max-calls", type=int, default=12, help="hard limit on LLM calls")
+    g.add_argument("--json", action="store_true")
+    g.add_argument("request", nargs="+")
+    g.set_defaults(fn=cmd_generate)
+
+    m = sub.add_parser("memory", help="export a project's memory as Markdown")
+    m.add_argument("project")
+    m.set_defaults(fn=cmd_memory)
 
     eu = sub.add_parser("eula", help="record that you accept the Minecraft EULA (https://aka.ms/MinecraftEULA)")
     eu.add_argument("action", choices=["accept", "status"])
