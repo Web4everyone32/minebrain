@@ -7,19 +7,31 @@ as the `lines` input; gates are decided here, by code.
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 from engine.validators.java_static import JavaKnowledge, StaticValidation, validate
+from harness.behavioural_tests.spec import BehaviourTest, TestResult, run_test, static_check_probes
 from harness.gates.gates import Gate, GateReport, GateResult, GateStatus
 from knowledge.store import KnowledgeNotAvailable, KnowledgeStore
 from knowledge.versioning.models import Edition, SourceType, SupportState, VersionRef
 
 
-class RuntimeBackend(Protocol):
-    """Implemented by the Phase 3 sandbox. Absent -> G6/G7 are NOT_AVAILABLE."""
+class RuntimeSession(Protocol):
+    backend: str
 
-    def execute(self, ref: VersionRef, lines: list[str]) -> dict[str, Any]: ...
+    def run(self, command: str) -> Any: ...
+    def check(self, condition: str) -> bool | None: ...
+
+
+class RuntimeProvider(Protocol):
+    """Opens a fresh sandbox for one version. Absent -> G6/G7 are NOT_AVAILABLE."""
+
+    def open(self, ref: VersionRef) -> AbstractContextManager[RuntimeSession]: ...
+
+
+Reviewer = Callable[["PipelineResult", JavaKnowledge], GateResult]
 
 
 @dataclass
@@ -27,12 +39,17 @@ class PipelineResult:
     target: str
     report: GateReport
     validations: list[StaticValidation] = field(default_factory=list)
+    runtime: dict[str, Any] | None = None
+    behaviour: list[TestResult] = field(default_factory=list)
+    acceptance: list[BehaviourTest] = field(default_factory=list)
 
     def to_json(self) -> dict[str, Any]:
         return {
             "target": self.target,
             **self.report.to_json(),
             "commands": [v.to_json() for v in self.validations],
+            "runtime": self.runtime,
+            "behaviour": [{"name": t.name, "status": t.status, "evidence": t.evidence} for t in self.behaviour],
         }
 
 
@@ -43,12 +60,13 @@ def run_validation(
     lines: list[str],
     *,
     context: str = "function",
-    runtime: RuntimeBackend | None = None,
+    runtime: RuntimeProvider | None = None,
+    acceptance: list[BehaviourTest] | None = None,
+    reviewer: Reviewer | None = None,
     allow_test_fixtures: bool = False,
 ) -> PipelineResult:
     report = GateReport()
-    target = f"{edition}/{version}"
-    result = PipelineResult(target, report)
+    result = PipelineResult(f"{edition}/{version}", report, acceptance=list(acceptance or []))
 
     def done() -> PipelineResult:
         report.finish()
@@ -112,11 +130,19 @@ def run_validation(
     report.record(GateResult(Gate.G2, GateStatus.PASSED, summary, {"sources": sources}))
 
     # ---- G3: plan -------------------------------------------------------
+    probe_problems = [p for t in result.acceptance for p in static_check_probes(t, knowledge)]
+    if probe_problems:
+        report.record(GateResult(Gate.G3, GateStatus.FAILED,
+                                 "acceptance tests use probes this version does not support",
+                                 {"problems": probe_problems}))
+        return done()
     report.record(GateResult(Gate.G3, GateStatus.PASSED, "plan: validate supplied commands", {
         "steps": ["parse each line against the version's command tree",
                   "check registry ids, block states and tags",
-                  "execute in sandbox if a runtime is available"],
+                  "execute in a disposable sandbox server" if runtime else "runtime unavailable",
+                  f"run {len(result.acceptance)} behavioural test(s)"],
         "line_count": len(lines), "context": context,
+        "acceptance_tests": [t.to_json() for t in result.acceptance],
     }))
 
     # ---- G4: syntax -----------------------------------------------------
@@ -155,13 +181,42 @@ def run_validation(
                                  "no runtime sandbox configured; result is static validation only"))
         report.record(GateResult(Gate.G7, GateStatus.NOT_AVAILABLE,
                                  "behavioural tests need the runtime sandbox"))
-    else:  # pragma: no cover - Phase 3
-        raise NotImplementedError("runtime backends arrive in phase 3")
+    else:
+        bodies = [v.command for v in result.validations]
+        with runtime.open(ref) as session:
+            runs = [session.run(c) for c in bodies]
+            result.runtime = {"backend": session.backend, "runs": [r.to_json() for r in runs]}
+            statuses = [r.status for r in runs]
+            if any(s in ("not_parsed", "refused", "unknown") for s in statuses):
+                report.record(GateResult(Gate.G6, GateStatus.FAILED,
+                                         "the engine rejected or could not run a command", result.runtime))
+                return done()
+            if any(s == "failed" for s in statuses):
+                report.record(GateResult(Gate.G6, GateStatus.INCONCLUSIVE,
+                                         "the engine accepted every command, but some had no effect in "
+                                         "the empty test world", result.runtime))
+            else:
+                report.record(GateResult(Gate.G6, GateStatus.PASSED,
+                                         f"engine ran {len(runs)} command(s) successfully "
+                                         f"({session.backend} sandbox)", result.runtime))
+            if not result.acceptance:
+                report.record(GateResult(Gate.G7, GateStatus.NOT_AVAILABLE,
+                                         "no behavioural acceptance tests supplied"))
+            else:
+                for test in result.acceptance:
+                    result.behaviour.append(run_test(session, test, bodies))  # type: ignore[arg-type]
+                failed = [t.name for t in result.behaviour if t.status != "passed"]
+                ev = {"tests": [{"name": t.name, "status": t.status} for t in result.behaviour]}
+                if failed:
+                    report.record(GateResult(Gate.G7, GateStatus.FAILED,
+                                             f"behaviour differs from the requirement: {', '.join(failed)}", ev))
+                    return done()
+                report.record(GateResult(Gate.G7, GateStatus.PASSED,
+                                         f"{len(result.behaviour)} behavioural test(s) passed in the engine", ev))
 
     # ---- G8: independent review ----------------------------------------
-    # No independent review agent exists yet (phase 4). Reporting "passed"
-    # here would be an unsupported claim, so G8 is honestly unavailable and
-    # the `verified` label is unreachable until a reviewer exists.
-    report.record(GateResult(Gate.G8, GateStatus.NOT_AVAILABLE,
-                             "no independent review agent yet (phase 4)"))
+    if reviewer is None:
+        report.record(GateResult(Gate.G8, GateStatus.NOT_AVAILABLE, "no reviewer configured"))
+    else:
+        report.record(reviewer(result, knowledge))
     return done()

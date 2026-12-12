@@ -89,7 +89,11 @@ class GateReport:
         s = self.status
         if self.stopped:
             return ResultLabel.REJECTED
-        if all(s(g) is GateStatus.PASSED for g in GATE_ORDER):
+        # Content that static checks could not decide (G5 inconclusive) counts
+        # as resolved only when the engine itself ran every command (G6 passed).
+        g5_ok = s(Gate.G5) is GateStatus.PASSED or (
+            s(Gate.G5) is GateStatus.INCONCLUSIVE and s(Gate.G6) is GateStatus.PASSED)
+        if g5_ok and all(s(g) is GateStatus.PASSED for g in GATE_ORDER if g is not Gate.G5):
             return ResultLabel.VERIFIED
         static = [Gate.G1, Gate.G2, Gate.G3, Gate.G4, Gate.G5]
         if all(s(g) is GateStatus.PASSED for g in static):

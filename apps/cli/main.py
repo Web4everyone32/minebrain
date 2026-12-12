@@ -72,7 +72,23 @@ def cmd_validate(args) -> int:
         lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
     else:
         lines = [" ".join(args.command)] if args.command else []
-    res = run_validation(_store(args), args.edition, args.version, lines, context=args.context)
+    store = _store(args)
+    runtime = acceptance = reviewer = None
+    if args.runtime:
+        from core.agents.review import deterministic_reviewer
+        from harness.execution.runtime import SandboxRuntimeBackend
+        runtime = SandboxRuntimeBackend(store, backend=args.sandbox)
+        reviewer = deterministic_reviewer()
+    if args.expect_biome:
+        from harness.behavioural_tests.library import biome_change_test
+        x, y, z, biome = args.expect_biome
+        acceptance = [biome_change_test(int(x), int(y), int(z), biome)]
+    if args.expect_block:
+        from harness.behavioural_tests.library import block_placed_test
+        x, y, z, block = args.expect_block
+        acceptance = (acceptance or []) + [block_placed_test(int(x), int(y), int(z), block)]
+    res = run_validation(store, args.edition, args.version, lines, context=args.context,
+                         runtime=runtime, acceptance=acceptance, reviewer=reviewer)
     data = res.to_json()
     if args.json:
         print(json.dumps(data, indent=2))
@@ -84,8 +100,27 @@ def cmd_validate(args) -> int:
             for e in c["syntax_errors"] + c["registry_errors"] + c["schema_errors"]:
                 print(f"  line {i}: {e}")
             for u in c["unverified"]:
+                if data.get("runtime"):
+                    continue
                 print(f"  line {i}: unverified <{u['argument']}> ({u['parser']}): {'; '.join(u['notes'])}")
+        for run in (data.get("runtime") or {}).get("runs", []):
+            print(f"  engine: {run['status']:<11} {run['command']}  {' | '.join(run['feedback'][:2])}")
+        for t in data.get("behaviour", []):
+            print(f"  behaviour test {t['name']}: {t['status']}")
+            for c in t["evidence"].get("after", []):
+                mark = "ok " if c["actual"] == c["expected"] else "BAD"
+                print(f"    [{mark}] {c['description']}")
     return 1 if data["label"] == "rejected" else 0
+
+
+def cmd_eula(args) -> int:
+    from harness.sandbox.server import EULA_URL, accept_eula, eula_accepted
+    store = _store(args)
+    if args.action == "accept":
+        print(f"recorded acceptance of {EULA_URL} in {accept_eula(store, 'minebrain eula accept (CLI)')}")
+    else:
+        print("accepted" if eula_accepted(store) else f"not accepted; read {EULA_URL}")
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -121,8 +156,19 @@ def build_parser() -> argparse.ArgumentParser:
     val.add_argument("--context", choices=["function", "chat"], default="function")
     val.add_argument("--file")
     val.add_argument("--json", action="store_true")
+    val.add_argument("--runtime", action="store_true",
+                     help="also execute in a disposable sandbox server (G6) and review (G8)")
+    val.add_argument("--sandbox", choices=["auto", "docker", "local"], default="auto")
+    val.add_argument("--expect-biome", nargs=4, metavar=("X", "Y", "Z", "BIOME"),
+                     help="behavioural test: biome at X Y Z becomes BIOME, surroundings unchanged")
+    val.add_argument("--expect-block", nargs=4, metavar=("X", "Y", "Z", "BLOCK"),
+                     help="behavioural test: BLOCK is placed at X Y Z")
     val.add_argument("command", nargs="*")
     val.set_defaults(fn=cmd_validate)
+
+    eu = sub.add_parser("eula", help="record that you accept the Minecraft EULA (https://aka.ms/MinecraftEULA)")
+    eu.add_argument("action", choices=["accept", "status"])
+    eu.set_defaults(fn=cmd_eula)
     return p
 
 
