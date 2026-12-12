@@ -15,13 +15,13 @@ adapters, agents, brain and project memory; datapack generation, validation and 
 
 ## Later
 
-4. Web UI: git history, past conversations, live runtime log, editing pack files in place.
-5. Value sets for keyword arguments (`gamemode`, `heightmap`, `entity_anchor`, ...) and
+3. Web UI: git history, past conversations, live runtime log, editing pack files in place.
+4. Value sets for keyword arguments (`gamemode`, `heightmap`, `entity_anchor`, ...) and
    per-version `@n` availability, derived at runtime.
-6. Behaviour-test types for triggers, cleanup and repeated execution.
-7. PostgreSQL + pgvector behind `KnowledgeStore`, Redis-backed jobs, OpenTelemetry.
-8. Bedrock: separate ingestion, validator and BDS runtime.
-9. Benchmark dataset and metrics. No numbers are published until measured.
+5. Behaviour-test types for triggers, cleanup and repeated execution.
+6. PostgreSQL + pgvector behind `KnowledgeStore`, Redis-backed jobs, OpenTelemetry.
+7. Bedrock: separate ingestion, validator and BDS runtime.
+8. Benchmark dataset and metrics. No numbers are published until measured.
 10. Security audit and dependency scanning.
 
 ## Known technical debt
