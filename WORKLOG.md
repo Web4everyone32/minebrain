@@ -80,3 +80,19 @@ shape only and are reported as needing runtime validation.
 - No runtime execution.
 - The legacy report format has not been checked against a real older version.
 - No independent reviewer.
+
+## 2026-12-12: Runtime, AI layer and datapacks
+
+- The user accepted the Minecraft EULA; acceptance is recorded in the local data directory.
+- Ingested java/1.21.4 (84 commands, 51 argument types, legacy report format).
+- Sandbox runtime, engine-scored execution, behaviour tests and reviewer. The reference test
+  (one biome cell changed, neighbours unchanged) is `verified` on 26.4; a too-wide fill fails
+  G7; the same correct command fails on 1.21.4.
+- Providers, retrieval, agents, brain and memory. No live model call has been made.
+- Datapacks end to end on both versions. A missing function `return` had made a working
+  `function` call look unparsed; fixed, then tightened so an echoed parse error cannot fake it.
+- Datapack function lines now pass the same command policy as typed commands.
+
+**Evidence:** `pytest` 155 passed, 4 skipped (the opt-in runtime tests, which passed 4/4 with
+the local backend earlier the same day).
+

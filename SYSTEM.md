@@ -6,38 +6,43 @@ This file describes what exists **now**. Planned work is in [BACKLOG.md](BACKLOG
 
 | Area | State |
 |---|---|
-| Java version resolution from the official manifest | Implemented and tested offline. Live fetch verified once by hand on 2026-12-12 (latest release 26.4). |
-| Knowledge store (namespace-isolated, hashed records, support states) | Implemented and tested. File-backed. PostgreSQL + pgvector are not started. |
-| Server-report ingestion (`--reports` data generator) | **Run for java/26.4** on 2026-12-12: 94 commands, 97 registries, 59 argument types, `pack_version` data 129 / resource 104. Both report formats are handled. |
-| Release-notes ingestion (Minecraft Feedback / Zendesk API) | Implemented. Tested with a stubbed page. The API endpoint was confirmed live by hand. |
-| Command-tree parser + argument readers (Java) | Implemented. Tested against the **real 26.4 reports** (33 regression tests) and synthetic fixtures. All 59 argument types in 26.4 have a reader. Some check only shape or keyword form and report the rest as needing runtime validation. |
-| Gates G1-G8 | G1-G5 are implemented. G6/G7 return `not_available` because there is no sandbox yet. G8 returns `not_available` because there is no reviewer agent yet. |
-| Command IR + deterministic renderer | Implemented and tested. Nothing generates IR yet. |
-| CLI | `versions`, `ingest java`, `ingest release-notes`, `status`, `validate` |
+| Versions ingested | java/26.4 (current report format) and java/1.21.4 (legacy format). |
+| Static validation (G1-G5) | Implemented; regression-tested against the real reports of both versions. |
+| Sandbox + runtime (G6) | Implemented. **Local backend** (host JVM, temp directory) exercised on 26.4 and 1.21.4. The **Docker backend is written but has never run**: Docker Desktop was not running. |
+| Behaviour tests (G7), reviewer (G8) | Implemented. A command or datapack can be labelled `verified`. |
+| LLM providers | Claude (official SDK), OpenAI, LM Studio, Ollama, Gemini adapters. **None has called a live model**: no API credential was available. The Claude adapter is tested against a fake client only. |
+| Agents, brain, project memory | Implemented. The retry loop was exercised on real 26.4 with a scripted stand-in for the model. |
+| Datapacks | Generate, validate, load-test, behaviour-test, ZIP export, migrate. Run end to end on 26.4 and 1.21.4. |
+| CLI | `versions`, `ingest`, `status`, `validate`, `generate`, `datapack`, `memory`, `eula` |
 | REST API | `GET /versions`, `GET /versions/{edition}/{version}`, `POST /commands/validate` |
-| LLM providers, agents, brain, memory, MCP, web UI, sandbox, datapacks, Bedrock | **Not implemented.** Each of these folders has a README saying so. |
+| MCP server, web UI, PostgreSQL, Redis, Bedrock | **Not implemented.** |
 
-No output from MineBrain is labelled `verified` today: the computed label can be at most
-`static_validation_only`.
+Observed version differences that matter:
+- 26.4 requires `min_format`/`max_format` in `pack.mcmeta` (`pack_format` above 81 logs an error);
+  1.21.4 uses `pack_format` 61.
+- A datapack with an invalid recipe **stops the 26.4 server from starting**; 1.21.4 logs a parse
+  error and carries on.
+- The same single-cell `fillbiome` passes the biome behaviour test on 26.4 and fails it on 1.21.4.
 
 ## Pipeline as built
 
 ```
-CLI / REST
+CLI / REST / brain
   -> run_validation()                core/orchestration/validation_pipeline.py
      G1 edition + exact version      VersionRef; namespace must be >= ingested
-     G2 knowledge for that namespace JavaKnowledge.load(); authoritative sources only;
-                                     state must be >= static_validation_available
-     G3 plan                         fixed plan for "validate supplied commands"
+     G2 knowledge for that namespace authoritative sources only, self-test passed
+     G3 plan                         acceptance probes must parse for this version
      G4 syntax                       CommandTree.parse() over the version's commands.json
-     G5 registry / schema            registry ids, block-state properties, tags;
-                                     unverifiable content -> inconclusive
-     G6/G7 runtime / behaviour       not_available (phase 3)
-     G8 independent review           not_available (phase 4)
+     G5 registry / schema            unverifiable content -> inconclusive
+     G6 runtime execution            fresh server; engine scoreboard result per command
+     G7 behavioural acceptance       world checks before and after, fresh server
+     G8 independent review           re-derives every claim from raw evidence
   -> label: verified | static_validation_only | partially_validated | rejected
 ```
 
-The label is computed from the gate statuses. No code path lets a caller or a model set it.
+Datapacks follow the same gates in `datapacks/validation/validate.py`. The label is computed
+from gate statuses; no caller or model can set it. `core/policies/commands.py` refuses
+server-control commands, both typed directly and inside datapack functions.
 
 ## Knowledge layout
 
