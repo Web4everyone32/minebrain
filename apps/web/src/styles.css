@@ -1,11 +1,35 @@
 @import "tailwindcss";
 
-input, select, textarea {
-  @apply rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm;
+/* Base rules live in layers so utility classes can override them. */
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  input, select, textarea {
+    @apply rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-sm placeholder:text-zinc-500;
+  }
+  input[type="checkbox"] {
+    @apply accent-emerald-600;
+  }
+  :is(input, select, textarea, button, summary):focus-visible {
+    @apply outline-2 outline-offset-1 outline-emerald-400;
+  }
+  button {
+    @apply cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  th, td {
+    @apply border-b border-zinc-800 px-2 py-1 text-left align-top;
+  }
+  summary {
+    @apply cursor-pointer select-none;
+  }
 }
-button {
-  @apply cursor-pointer rounded bg-emerald-700 px-3 py-1 text-sm font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40;
-}
-th, td {
-  @apply border-b border-zinc-800 px-2 py-1 text-left align-top;
+
+@layer components {
+  .btn {
+    @apply border border-zinc-700 bg-zinc-800 text-zinc-100 enabled:hover:bg-zinc-700;
+  }
+  .btn-primary {
+    @apply border border-emerald-600 bg-emerald-700 text-white enabled:hover:bg-emerald-600;
+  }
 }

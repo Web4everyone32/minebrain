@@ -1,38 +1,25 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { api, runJob, type Job, type Result, type Target } from "./api";
 import { CommandEditor, Diff, TextView } from "./editor";
 import { ResultView, Status } from "./ResultView";
+import { Busy, BusyContext, Card, Empty, TrackContext, useAction } from "./ui";
 
 type Version = { edition: string; version: string; support_state: string | null };
 const TABS = ["Workspace", "Datapacks", "Knowledge", "Activity", "Projects"] as const;
 
-/** Runs one async action at a time and keeps its progress, result and error. */
-function useAction<T>() {
-  const [state, set] = useState<{ busy?: string; value?: T; error?: string }>({});
-  const run = useCallback(async (fn: (stage: (s: string) => void) => Promise<T>) => {
-    set({ busy: "working" });
-    try {
-      set({ value: await fn((s) => set({ busy: s })) });
-    } catch (e) {
-      set({ error: (e as Error).message });
-    }
-  }, []);
-  return { ...state, run };
+const EXAMPLES = [
+  "Put a gold block at 0 -55 0",
+  "Change the biome at 5 -50 5 to desert, leaving neighbours unchanged",
+  "Give every player a diamond",
+];
+
+function parseSpec(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new Error(`The spec is not valid JSON: ${(e as Error).message}`);
+  }
 }
-
-const Feedback = ({ busy, error }: { busy?: string; error?: string }) => (
-  <>
-    {busy && <p className="text-sm text-zinc-400">Running: {busy}…</p>}
-    {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
-  </>
-);
-
-const Card = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="space-y-2 rounded-lg border border-zinc-800 p-3">
-    <h2 className="font-semibold">{title}</h2>
-    {children}
-  </section>
-);
 
 function Workspace({ target, projects }: { target: Target; projects: string[] }) {
   const [request, setRequest] = useState("");
@@ -43,7 +30,8 @@ function Workspace({ target, projects }: { target: Target; projects: string[] })
   const [code, setCode] = useState("# one command per line\n");
   const [expect, setExpect] = useState({ kind: "", x: "0", y: "-55", z: "0", id: "minecraft:stone" });
   const action = useAction<Result>();
-  const ready = Boolean(target.version) && !action.busy;
+  const blocked = useContext(BusyContext);
+  const ready = Boolean(target.version) && !blocked;
   const commands = code.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
   const expectations = expect.kind
     ? [{ kind: expect.kind, x: Number(expect.x), y: Number(expect.y), z: Number(expect.z), id: expect.id }]
@@ -59,11 +47,16 @@ function Workspace({ target, projects }: { target: Target; projects: string[] })
     });
 
   return (
-    <div className="grid gap-3 lg:grid-cols-2">
-      <div className="space-y-3">
-        <Card title="Describe what you want">
-          <textarea className="w-full" rows={3} value={request} onChange={(e) => setRequest(e.target.value)}
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
+      <div className="min-w-0 space-y-3">
+        <Card title="Describe what you want" hint="An AI model proposes commands; the game data decides if they are valid.">
+          <textarea aria-label="Request" className="w-full" rows={3} value={request} onChange={(e) => setRequest(e.target.value)}
             placeholder="Change the biome of the block at 5 -50 5 to desert without changing surrounding blocks" />
+          <div className="flex flex-wrap gap-1.5">
+            {EXAMPLES.map((x) => (
+              <button key={x} className="btn !rounded-full !px-2.5 !py-0.5 !text-xs !font-normal" onClick={() => setRequest(x)}>{x}</button>
+            ))}
+          </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <select aria-label="Provider" value={provider} onChange={(e) => setProvider(e.target.value)}>
               {["claude", "openai", "gemini", "ollama", "lmstudio"].map((p) => <option key={p}>{p}</option>)}
@@ -74,10 +67,10 @@ function Workspace({ target, projects }: { target: Target; projects: string[] })
               {projects.map((p) => <option key={p}>{p}</option>)}
             </select>
             <label><input type="checkbox" checked={runtime} onChange={(e) => setRuntime(e.target.checked)} /> run in sandbox</label>
-            <button disabled={!ready || !request.trim()} onClick={generate}>Generate commands</button>
+            <button className="btn-primary ml-auto" disabled={!ready || !request.trim()} onClick={generate}>Generate commands</button>
           </div>
         </Card>
-        <Card title="Commands">
+        <Card title="Commands" hint="One per line. Errors are underlined as you type.">
           <CommandEditor target={target} value={code} onChange={setCode} />
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <select aria-label="Behaviour test" value={expect.kind} onChange={(e) => setExpect({ ...expect, kind: e.target.value })}>
@@ -86,16 +79,19 @@ function Workspace({ target, projects }: { target: Target; projects: string[] })
               <option value="biome_change">biome changes, neighbours don't</option>
             </select>
             {expect.kind && (["x", "y", "z", "id"] as const).map((k) => (
-              <input key={k} aria-label={k} className={k === "id" ? "w-48" : "w-16"} value={expect[k]}
-                onChange={(e) => setExpect({ ...expect, [k]: e.target.value })} />
+              <label key={k} className="flex items-center gap-1 text-xs text-zinc-400">
+                {k === "id" ? (expect.kind === "biome_change" ? "biome" : "block") : k}
+                <input type={k === "id" ? "text" : "number"} className={k === "id" ? "w-48" : "w-20"} value={expect[k]}
+                  onChange={(e) => setExpect({ ...expect, [k]: e.target.value })} />
+              </label>
             ))}
           </div>
-          <div className="flex gap-2">
-            <button disabled={!ready || !commands.length}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button className="btn" disabled={!ready || !commands.length}
               onClick={() => action.run(() => api<Result>("/commands/validate", { ...target, commands }))}>
               Validate (no server)
             </button>
-            <button disabled={!ready || !commands.length}
+            <button className="btn-primary" disabled={!ready || !commands.length}
               onClick={() => action.run((stage) => runJob("/commands/execute", { ...target, commands, expectations }, stage))}>
               Run and test in sandbox
             </button>
@@ -103,8 +99,8 @@ function Workspace({ target, projects }: { target: Target; projects: string[] })
         </Card>
       </div>
       <Card title="Result">
-        <Feedback {...action} />
-        {action.value ? <ResultView result={action.value} /> : <p className="text-sm text-zinc-500">No result yet.</p>}
+        <Busy {...action} />
+        {action.value ? <ResultView result={action.value} /> : !action.busy && !action.error && <Empty>{target.version ? "Validate or run your commands to see each check here." : "Choose an exact version at the top to start."}</Empty>}
       </Card>
     </div>
   );
@@ -129,19 +125,20 @@ function Datapacks({ target, versions }: { target: Target; versions: Version[] }
   const [runtime, setRuntime] = useState(false);
   const [file, setFile] = useState("");
   const [to, setTo] = useState("");
+  const blocked = useContext(BusyContext);
   const build = useAction<Result>();
   const migration = useAction<{ changes: string[]; issues: { path: string; message: string; severity: string }[]; needs_manual_work: boolean; contents: Record<string, string>; zip_base64: string }>();
   const files = build.value?.files ?? {};
   const shown = file in files ? file : Object.keys(files)[0];
 
   return (
-    <div className="grid gap-3 lg:grid-cols-2">
-      <div className="space-y-3">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
+      <div className="min-w-0 space-y-3">
         <Card title="Datapack spec (JSON)">
-          <textarea className="w-full font-mono" rows={12} value={spec} onChange={(e) => setSpec(e.target.value)} />
+          <textarea aria-label="Datapack spec" spellCheck={false} className="w-full font-mono" rows={12} value={spec} onChange={(e) => setSpec(e.target.value)} />
           <label className="mr-3 text-sm"><input type="checkbox" checked={runtime} onChange={(e) => setRuntime(e.target.checked)} /> load-test in sandbox</label>
-          <button disabled={!target.version || Boolean(build.busy)}
-            onClick={() => build.run((stage) => runJob("/datapacks/generate", { ...target, spec: JSON.parse(spec), runtime }, stage))}>
+          <button className="btn-primary" disabled={!target.version || blocked}
+            onClick={() => build.run((stage) => runJob("/datapacks/generate", { ...target, spec: parseSpec(spec), runtime }, stage))}>
             Build and validate
           </button>
         </Card>
@@ -149,17 +146,17 @@ function Datapacks({ target, versions }: { target: Target; versions: Version[] }
           <Card title="Files">
             <div className="flex flex-wrap gap-2">
               {Object.keys(files).map((f) => (
-                <button key={f} className={f === shown ? "" : "bg-zinc-800"} onClick={() => setFile(f)}>{f}</button>
+                <button key={f} className={`${f === shown ? "btn-primary" : "btn"} !font-mono !text-xs`} onClick={() => setFile(f)}>{f}</button>
               ))}
             </div>
             <TextView path={shown} value={files[shown]} />
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <button onClick={() => download(`pack-${target.version}.zip`, build.value!.zip_base64!)}>Download ZIP</button>
+              <button className="btn-primary" onClick={() => download(`pack-${target.version}.zip`, build.value!.zip_base64!)}>Download ZIP</button>
               <select aria-label="Migrate to" value={to} onChange={(e) => setTo(e.target.value)}>
                 <option value="">migrate to…</option>
                 {versions.filter((v) => v.edition === target.edition && v.version !== target.version).map((v) => <option key={v.version}>{v.version}</option>)}
               </select>
-              <button disabled={!to} onClick={() => migration.run(() => api("/datapacks/migrate",
+              <button className="btn" disabled={!to || blocked} onClick={() => migration.run(() => api("/datapacks/migrate",
                 { edition: target.edition, source_version: target.version, target_version: to, zip_base64: build.value!.zip_base64 }))}>
                 Migrate
               </button>
@@ -167,14 +164,14 @@ function Datapacks({ target, versions }: { target: Target; versions: Version[] }
           </Card>
         )}
       </div>
-      <div className="space-y-3">
+      <div className="min-w-0 space-y-3">
         <Card title="Result">
-          <Feedback {...build} />
-          {build.value ? <ResultView result={build.value} /> : <p className="text-sm text-zinc-500">No result yet.</p>}
+          <Busy {...build} />
+          {build.value ? <ResultView result={build.value} /> : !build.busy && !build.error && <Empty>{target.version ? "Build the pack to validate its files." : "Choose an exact version at the top to start."}</Empty>}
         </Card>
         {(migration.value || migration.error) && (
           <Card title="Migration">
-            <Feedback {...migration} />
+            <Busy {...migration} />
             {migration.value && (
               <>
                 <p className="text-sm">{migration.value.needs_manual_work ? "Needs manual work." : "No errors found for the target version (not load-tested)."}</p>
@@ -199,19 +196,20 @@ function Knowledge({ target, versions }: { target: Target; versions: Version[] }
   const search = useAction<Search>();
   const syntax = useAction<{ usage: string[]; command: string }>();
   const compare = useAction<Compare>();
+  const blocked = useContext(BusyContext);
   const base = `/versions/${target.edition}/${encodeURIComponent(target.version)}`;
 
   return (
-    <div className="grid gap-3 lg:grid-cols-2">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
       <Card title="Search this version">
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); search.run(() => api("/knowledge/search", { ...target, query })); }}>
-          <input className="flex-1" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="command, block, biome…" />
-          <button disabled={!target.version || !query.trim()}>Search</button>
+          <input aria-label="Search" className="min-w-0 flex-1" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="command, block, biome…" />
+          <button className="btn-primary" disabled={!target.version || !query.trim() || blocked}>Search</button>
         </form>
-        <Feedback {...search} />
+        <Busy {...search} />
         <div className="flex flex-wrap gap-2">
           {search.value?.commands.map((c) => (
-            <button key={c} className="bg-zinc-800" onClick={() => syntax.run(() => api(`${base}/commands/${c}`))}>/{c}</button>
+            <button key={c} className="btn !font-mono !text-xs" onClick={() => syntax.run(() => api(`${base}/commands/${c}`))}>/{c}</button>
           ))}
         </div>
         {syntax.value && <pre className="overflow-auto text-xs">{syntax.value.usage.join("\n")}</pre>}
@@ -227,19 +225,26 @@ function Knowledge({ target, versions }: { target: Target; versions: Version[] }
             <option value="">from…</option>
             {versions.filter((v) => v.edition === target.edition && v.version !== target.version).map((v) => <option key={v.version}>{v.version}</option>)}
           </select>
-          <button disabled={!from || !target.version}
+          <button className="btn-primary" disabled={!from || !target.version || blocked}
             onClick={() => compare.run(() => api(`/compare?${new URLSearchParams({ edition: target.edition, source: from, target: target.version })}`))}>
             Changes {from || "…"} → {target.version || "…"}
           </button>
         </div>
-        <Feedback {...compare} />
+        <Busy {...compare} />
         {compare.value && (
           <div className="max-h-96 space-y-1 overflow-auto text-xs">
             {(["added", "removed", "changed"] as const).map((k) => (
-              <p key={k}><b>Commands {k}:</b> {compare.value!.commands[k].join(", ") || "none"}</p>
+              <details key={k} open>
+                <summary className="font-semibold">Commands {k} ({compare.value!.commands[k].length})</summary>
+                <p className="pl-4 font-mono">{compare.value!.commands[k].join(", ") || "none"}</p>
+              </details>
             ))}
             {Object.entries(compare.value.registry_ids).map(([reg, d]) => (
-              <p key={reg}><b>{reg}</b> <span className="text-emerald-400">+{d.added.join(", ")}</span> <span className="text-red-400">{d.removed.length ? `-${d.removed.join(", ")}` : ""}</span></p>
+              <details key={reg}>
+                <summary>{reg} <span className="text-emerald-400">+{d.added.length}</span> <span className="text-red-400">-{d.removed.length}</span></summary>
+                <p className="pl-4 font-mono break-words text-emerald-400">{d.added.join(", ")}</p>
+                <p className="pl-4 font-mono break-words text-red-400">{d.removed.join(", ")}</p>
+              </details>
             ))}
           </div>
         )}
@@ -265,9 +270,9 @@ function Activity() {
     return () => clearInterval(t);
   }, []);
   return (
-    <div className="grid gap-3 lg:grid-cols-2">
-      <div className="space-y-3">
-        <Feedback error={error} />
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
+      <div className="min-w-0 space-y-3">
+        <Busy error={error} />
         <Card title="Agents">
           <p className="text-xs text-zinc-500">Sandbox: {data.agents?.runtime.backend ?? "not permitted"}</p>
           <table className="w-full text-xs"><tbody>
@@ -282,16 +287,16 @@ function Activity() {
         <Card title="Test history">
           <table className="w-full text-xs"><tbody>
             {data.evidence.map((e) => (
-              <tr key={e.id} className="cursor-pointer hover:bg-zinc-900" onClick={() => picked.run(() => api(`/evidence/${e.id}`))}>
-                <td>{e.at.slice(0, 19)}</td><td>{e.kind}</td><td>{e.target}</td><td><Status s={e.label ?? ""} /></td>
+              <tr key={e.id} className="hover:bg-zinc-900">
+                <td><button className="!p-0 font-mono !text-xs whitespace-nowrap underline" onClick={() => picked.run(() => api(`/evidence/${e.id}`))}>{e.at.slice(5, 16).replace("T", " ")}</button></td><td>{e.kind}</td><td>{e.target}</td><td><Status s={e.label ?? ""} /></td>
               </tr>
             ))}
           </tbody></table>
         </Card>
       </div>
       <Card title="Stored evidence">
-        <Feedback {...picked} />
-        {picked.value ? <ResultView result={picked.value.result} /> : <p className="text-sm text-zinc-500">Pick a row in Test history.</p>}
+        <Busy {...picked} />
+        {picked.value ? <ResultView result={picked.value.result} /> : <Empty>Pick a time in Test history to see its checks.</Empty>}
       </Card>
     </div>
   );
@@ -302,19 +307,19 @@ function Projects({ projects, reload }: { projects: string[]; reload: () => void
   const create = useAction<unknown>();
   const memory = useAction<{ markdown: string }>();
   return (
-    <div className="grid gap-3 lg:grid-cols-2">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
       <Card title="Projects">
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); create.run(async () => { await api("/projects", { name }); setName(""); reload(); return null; }); }}>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="new-project" />
-          <button disabled={!name}>Create</button>
+          <button className="btn-primary" disabled={!name}>Create</button>
         </form>
-        <Feedback {...create} />
+        <Busy {...create} />
         <div className="flex flex-wrap gap-2">
-          {projects.map((p) => <button key={p} className="bg-zinc-800" onClick={() => memory.run(() => api(`/projects/${p}`))}>{p}</button>)}
+          {projects.map((p) => <button key={p} className="btn" onClick={() => memory.run(() => api(`/projects/${p}`))}>{p}</button>)}
         </div>
       </Card>
       <Card title="Project memory">
-        <Feedback {...memory} />
+        <Busy {...memory} />
         <pre className="max-h-[32rem] overflow-auto text-xs whitespace-pre-wrap">{memory.value?.markdown ?? "Pick a project."}</pre>
       </Card>
     </div>
@@ -328,37 +333,65 @@ export default function App() {
   // Edition and version start empty: MineBrain never picks one for you.
   const [target, setTarget] = useState<Target>({ edition: "java", version: "" });
   const [error, setError] = useState("");
+  const [running, setRunning] = useState(0);
+  const track = useCallback((delta: number) => setRunning((n) => n + delta), []);
 
   const load = useCallback(() => {
     api<Version[]>("/versions").then((v) => { setVersions(v); setError(""); }).catch((e) => setError(e.message));
     api<{ name: string }[]>("/projects").then((p) => setProjects(p.map((x) => x.name))).catch(() => {});
   }, []);
   useEffect(load, [load]);
+  const saveToken = (value: string) => { sessionStorage.setItem("minebrain-token", value); load(); };
 
   return (
-    <main className="mx-auto max-w-7xl space-y-3 p-3">
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-bold text-emerald-400">MineBrain</h1>
-        <select aria-label="Edition" value={target.edition} onChange={(e) => setTarget({ edition: e.target.value, version: "" })}>
-          <option value="java">Java Edition</option>
-          <option value="bedrock" disabled>Bedrock (not implemented)</option>
-        </select>
-        <select aria-label="Exact version" value={target.version} onChange={(e) => setTarget({ ...target, version: e.target.value })}>
-          <option value="">choose a version…</option>
-          {versions.filter((v) => v.edition === target.edition).map((v) => <option key={v.version} value={v.version}>{v.version}</option>)}
-        </select>
-        <nav className="flex gap-1">
-          {TABS.map((t) => <button key={t} className={t === tab ? "" : "bg-zinc-800"} onClick={() => setTab(t)}>{t}</button>)}
-        </nav>
-        <input type="password" aria-label="API token" placeholder="API token (if set)" className="ml-auto"
-          onChange={(e) => { sessionStorage.setItem("minebrain-token", e.target.value); load(); }} />
-      </header>
-      {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
-      <div hidden={tab !== "Workspace"}><Workspace target={target} projects={projects} /></div>
-      <div hidden={tab !== "Datapacks"}><Datapacks target={target} versions={versions} /></div>
-      {tab === "Knowledge" && <Knowledge target={target} versions={versions} />}
-      {tab === "Activity" && <Activity />}
-      {tab === "Projects" && <Projects projects={projects} reload={load} />}
-    </main>
+    <BusyContext.Provider value={running > 0}>
+      <TrackContext.Provider value={track}>
+        <header className="sticky top-0 z-20 border-b border-zinc-800 bg-zinc-950/95 backdrop-blur">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 py-2">
+            <h1 className="mr-2 text-lg font-bold text-emerald-400">MineBrain</h1>
+            <select aria-label="Edition" value={target.edition} onChange={(e) => setTarget({ edition: e.target.value, version: "" })}>
+              <option value="java">Java Edition</option>
+              <option value="bedrock" disabled>Bedrock (not implemented)</option>
+            </select>
+            <select aria-label="Exact version" value={target.version} onChange={(e) => setTarget({ ...target, version: e.target.value })}
+              className={target.version ? "" : "!border-amber-500 text-amber-300"}>
+              <option value="">choose a version…</option>
+              {versions.filter((v) => v.edition === target.edition).map((v) => <option key={v.version} value={v.version}>{v.version}</option>)}
+            </select>
+            <details className="relative ml-auto text-sm">
+              <summary className="rounded-md px-2 py-1 text-zinc-400 hover:text-zinc-100">Settings</summary>
+              <form className="absolute right-0 mt-2 w-72 space-y-2 rounded-lg border border-zinc-700 bg-zinc-900 p-3 shadow-xl"
+                onSubmit={(e) => { e.preventDefault(); saveToken(new FormData(e.currentTarget).get("token") as string); }}>
+                <label className="block text-xs text-zinc-400">API token, only if the server requires one
+                  <input name="token" type="password" autoComplete="off" className="mt-1 w-full !bg-zinc-950" />
+                </label>
+                <button className="btn">Save</button>
+              </form>
+            </details>
+          </div>
+          <nav role="tablist" className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 [scrollbar-width:none]">
+            {TABS.map((t) => (
+              <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}
+                className={`!rounded-none !px-2 border-b-2 sm:!px-3 ${t === tab ? "border-emerald-400 text-zinc-50" : "border-transparent text-zinc-400 hover:text-zinc-100"}`}>
+                {t}
+              </button>
+            ))}
+          </nav>
+        </header>
+        <main className="mx-auto max-w-7xl space-y-3 p-4">
+          {error && <p role="alert" className="rounded-md border border-red-900 bg-red-950/50 p-2 text-sm text-red-300">Could not reach MineBrain: {error}</p>}
+          {!target.version && !error && (tab === "Workspace" || tab === "Datapacks" || tab === "Knowledge") && (
+            <p className="rounded-md border border-amber-900 bg-amber-950/40 p-2 text-sm text-amber-200">
+              {versions.length ? "Choose an exact version to start. MineBrain never picks one for you." : "No versions are ingested yet. Run the ingest command from the README first."}
+            </p>
+          )}
+          <div hidden={tab !== "Workspace"}><Workspace target={target} projects={projects} /></div>
+          <div hidden={tab !== "Datapacks"}><Datapacks target={target} versions={versions} /></div>
+          {tab === "Knowledge" && <Knowledge target={target} versions={versions} />}
+          {tab === "Activity" && <Activity />}
+          {tab === "Projects" && <Projects projects={projects} reload={load} />}
+        </main>
+      </TrackContext.Provider>
+    </BusyContext.Provider>
   );
 }
