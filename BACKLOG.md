@@ -12,7 +12,6 @@ adapters, agents, brain and project memory; datapack generation, validation and 
 
 1. Run the Docker sandbox backend (needs Docker Desktop running and its terms accepted).
 2. Exercise a real LLM provider (needs a credential) and record results.
-3. Push to GitHub (the token needs the `workflow` scope for `.github/workflows/ci.yml`).
 
 ## Later
 

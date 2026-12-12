@@ -106,3 +106,5 @@ the local backend earlier the same day).
 - Fixed: results that had run without a behaviour test were labelled `static_validation_only`.
 - `pytest`: 167 passed, 4 skipped.
 - Not done: Docker backend (daemon not running), live model calls, push (token scope).
+
+Pushed to GitHub; the first CI run (test and web jobs) passed.
