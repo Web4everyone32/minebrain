@@ -24,6 +24,25 @@ from knowledge.versioning.models import VersionRef
 from ..sandbox.server import Limits, SandboxServer
 
 _SCORE = re.compile(r"has (-?\d+) \[")
+_FUNCTION_COMMAND = re.compile(r"function (#?[a-z0-9_.-]+:[a-z0-9_./-]+|#?[a-z0-9_./-]+)")
+
+
+def ran_function(command: str, feedback: list[str]) -> bool:
+    """True only for a plain `function <id>` the engine reports it is running.
+
+    Matched on the whole line: parse errors echo the input back, so a substring
+    test would let a broken command claim it ran.
+    """
+    m = _FUNCTION_COMMAND.fullmatch(command)
+    if not m:
+        return False
+    fid = m.group(1)
+    tag, fid = fid.startswith("#"), fid.lstrip("#")
+    fid = fid if ":" in fid else f"minecraft:{fid}"
+    pattern = re.compile(rf"(System chat: )?Running function {'#' if tag else ''}{re.escape(fid)}")
+    return any(pattern.fullmatch(ln.strip()) for ln in feedback)
+
+
 OBJECTIVE = "mb_ok"
 HOLDER = "#mb"
 
@@ -71,7 +90,7 @@ class MinecraftRuntime:
         out = self.server.console(f"execute store success score {HOLDER} {OBJECTIVE} run {command}")
         score = self._score()
         status = {None: "unknown", -1: "not_parsed", 0: "failed"}.get(score, "succeeded")
-        if score == -1 and any("Running function " in ln for ln in out.lines):
+        if score == -1 and ran_function(command, out.lines):
             # A function without `return` runs but stores no result, so the score
             # stays untouched; the engine's "Running function" line is the evidence.
             status, score = "succeeded", None

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.orchestration.validation_pipeline import resolve_knowledge
+from core.policies.commands import check_runtime_command
 from datapacks.model import NAMESPACE, RESOURCE_PATH, Datapack, DatapackError, Layout, load_layout
 from engine.validators.java_static import JavaKnowledge, validate
 from harness.behavioural_tests.spec import BehaviourTest, run_test, static_check_probes
@@ -95,6 +96,10 @@ def scan(pack: Datapack, layout: Layout, knowledge: JavaKnowledge) -> tuple[Inve
             for n, raw in enumerate(pack.text(path).splitlines(), 1):
                 line = raw.strip()
                 if not line or line.startswith("#"):
+                    continue
+                refusal = check_runtime_command(line.lstrip("$"))
+                if refusal:
+                    syntax.append(Issue(path, f"blocked by command policy: {refusal}", n))
                     continue
                 if line.startswith("$"):
                     syntax.append(Issue(path, "macro lines cannot be validated statically", n, "unverified"))
@@ -229,6 +234,10 @@ def validate_datapack(store: KnowledgeStore, edition: str, version: str, pack: D
         report.record(GateResult(Gate.G6, GateStatus.NOT_AVAILABLE, "no runtime sandbox configured"))
         return done()
 
+    if any("macro lines" in i.message for i in result.issues):
+        report.record(GateResult(Gate.G6, GateStatus.NOT_AVAILABLE,
+                                 "packs with macro lines are not run: their commands are only known at run time"))
+        return done()
     packs = {pack.name: pack.files}
     try:
         with runtime.open(ref, datapacks=packs) as rt:

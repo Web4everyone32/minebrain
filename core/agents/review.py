@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from engine.validators.java_static import JavaKnowledge, validate
+from harness.execution.runtime import ran_function
 from harness.gates.gates import Gate, GateResult, GateStatus
 
 LlmCritic = Callable[[dict[str, Any]], list[str]]
@@ -43,9 +44,8 @@ def deterministic_reviewer(llm_critic: LlmCritic | None = None):
                 issues.append("G6: number of engine runs does not match the commands")
             for r in runs:
                 scored = isinstance(r.get("score"), int) and r["score"] >= 1
-                ran_function = r.get("score") is None and any(
-                    "Running function " in ln for ln in r.get("feedback", []))
-                if r.get("status") != "succeeded" or not (scored or ran_function):
+                function_ran = r.get("score") is None and ran_function(r.get("command", ""), r.get("feedback", []))
+                if r.get("status") != "succeeded" or not (scored or function_ran):
                     issues.append(f"G6: no engine evidence of success for {r.get('command')!r}")
 
         # 3. Behaviour claims, from expected vs actual per check.
